@@ -16,6 +16,10 @@
     ".claude/hooks".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/hooks";
     ".claude/skills".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/skills";
     ".claude/agents".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/agents";
+    # Standing instructions for Codex, the second-opinion reviewer: what I
+    # count as good work. Only this one file is linked; the rest of ~/.codex
+    # is Codex's own state (login, session records).
+    ".codex/AGENTS.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/codex/AGENTS.md";
 
     # Custom scripts
     "bin/connection-checker.py".source = ../bin/connection-checker/connection-checker.py;
