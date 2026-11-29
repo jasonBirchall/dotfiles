@@ -143,6 +143,12 @@
     # -diagnose` says why when nothing appears.
     terminal-notifier
 
+    # OpenAI's coding agent, here as a second-opinion reviewer: a non-Claude
+    # model that Claude asks to check finished work in a tmux split. Driven
+    # by ~/.claude/skills/second-opinion (local-config repo); `codex login`
+    # once per machine.
+    codex
+
     # Lets Touch ID authenticate sudo from inside tmux. sudo never loads it
     # from here: `make touchid-sudo` (mac/setup-touchid-sudo.sh) installs a
     # root-owned copy, because a PAM module on a user-writable path is root
