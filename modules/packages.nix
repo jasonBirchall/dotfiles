@@ -92,6 +92,7 @@
     # nixpkgs (locked rev AND latest unstable), failing eval on every host.
     # Jason approved dropping it — `uv tool install aider-chat` if missed.
     gemini-cli
+    antigravity-cli # `agy`, Google's terminal agent; `agy` once to sign in
     ollama
     github-cli
     exercism
