@@ -79,3 +79,28 @@ customCommands:
     context: "localBranches"
     description: "Review this branch against the checked-out one in Diffview"
     output: terminal
+  # <c-x> — a second opinion on the same three things X shows: Codex reviews
+  # them, read-only, in a tmux split beside the pane lazygit was opened over,
+  # and stays there afterwards to answer questions. X is my own read of a
+  # change; <c-x> is another model's. This popup hides itself so the split is
+  # on show; prefix + g brings lazygit back. The brief Codex is given, and
+  # what leaves the machine, are in bin/second-opinion/second-opinion.
+  #   files     the uncommitted changes
+  #   commits   the selected commit
+  #   branches  everything the selected branch changed since it left the
+  #             checked-out one
+  - key: "<c-x>"
+    command: "~/bin/second-opinion changes"
+    context: "files"
+    description: "Second opinion on uncommitted changes (Codex)"
+    loadingText: "Asking Codex for a second opinion"
+  - key: "<c-x>"
+    command: "~/bin/second-opinion commit {{.SelectedLocalCommit.Sha | quote}}"
+    context: "commits"
+    description: "Second opinion on this commit (Codex)"
+    loadingText: "Asking Codex for a second opinion"
+  - key: "<c-x>"
+    command: "~/bin/second-opinion branch {{.CheckedOutBranch.Name | quote}} {{.SelectedLocalBranch.Name | quote}}"
+    context: "localBranches"
+    description: "Second opinion on this branch against the checked-out one (Codex)"
+    loadingText: "Asking Codex for a second opinion"

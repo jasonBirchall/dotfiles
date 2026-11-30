@@ -46,6 +46,13 @@
       source = ../bin/commit-suggest/commit-suggest;
       executable = true;
     };
+
+    # Codex review of a commit, branch or the working tree, for lazygit's
+    # <c-x> (see lazygit/config.yml)
+    "bin/second-opinion" = {
+      source = ../bin/second-opinion/second-opinion;
+      executable = true;
+    };
   } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
     ".config/sway/config".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/sway/config";
     ".config/sway/cheatsheet.sh".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/sway/cheatsheet.sh";

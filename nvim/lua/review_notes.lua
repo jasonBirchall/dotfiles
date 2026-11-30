@@ -16,8 +16,14 @@
 -- lazygit runs in the popup's own tmux session, with no agent beside it, so
 -- prefix + g records the pane underneath as @review_origin on that session
 -- (tmux/tmux.conf). Run in an ordinary split, with nothing recorded, the
--- target is the other pane in the window when there is exactly one. Failing
--- both, the notes go to the clipboard and stay in the list.
+-- target is the other pane in the window when there is exactly one.
+--
+-- Notes are never thrown away. If there is no pane to send to, if the pane
+-- is not taking bracketed paste (a shell, or an agent that has exited, where
+-- every line would be run as it landed), or if tmux refuses, the notes stay
+-- in the list, are written to a file under stdpath("state"), and are copied
+-- to the clipboard. That matters most on the way out of nvim, when the list
+-- is about to vanish and nothing can be shown.
 --
 -- Tests: nvim --headless -u NONE -l nvim/tests/review_notes_test.lua
 
@@ -38,6 +44,15 @@ end
 M.env = function(name)
   return vim.env[name]
 end
+
+-- The two places unsent notes are kept, also faked by the tests.
+M.unsent_file = vim.fn.stdpath("state") .. "/review-notes-unsent.md"
+M.copy = function(text)
+  local ok = pcall(vim.fn.setreg, "+", text)
+  return ok and vim.fn.getreg("+") == text
+end
+
+local sends = 0
 
 function M.range(first, last)
   if first > last then
@@ -132,6 +147,23 @@ function M.target()
   return #others == 1 and others[1] or nil
 end
 
+-- Keep notes that could not be sent, and say where they are. The clipboard
+-- is only mentioned if the copy really happened.
+local function keep(text, why)
+  local saved = pcall(vim.fn.writefile, vim.split(text, "\n"), M.unsent_file)
+  local where = {}
+  if saved then
+    table.insert(where, "saved to " .. M.unsent_file)
+  end
+  if M.copy(text) then
+    table.insert(where, "copied to the clipboard")
+  end
+  if #where == 0 then
+    return false, why .. "; the notes are still in this nvim only"
+  end
+  return false, why .. "; notes " .. table.concat(where, " and ")
+end
+
 -- Returns true and the pane, or false and why not. Notes are only dropped
 -- once tmux has taken them.
 function M.send()
@@ -141,21 +173,33 @@ function M.send()
   local text = M.format()
   local pane = M.target()
   if not pane then
-    pcall(vim.fn.setreg, "+", text)
-    return false, "no agent pane found; notes copied to the clipboard"
+    return keep(text, "no agent pane found")
   end
-  -- A named buffer, deleted by the paste (-d): the notes never show up in
-  -- the paste-buffer history.
-  -- The newline on the end keeps a second batch, sent before the first has
-  -- been submitted, from running on from the first one's last line. Inside a
-  -- bracketed paste it is only a line break, not Enter.
-  if M.run({ "tmux", "load-buffer", "-b", "review-notes", "-" }, text .. "\n") ~= 0 then
-    return false, "tmux would not take the notes"
+
+  -- paste-buffer -p brackets the paste only if the program in the pane has
+  -- asked for bracketed paste. If it has not, tmux sends each newline as
+  -- Enter, and the notes would be run line by line by whatever is there.
+  local code, flag = M.run({ "tmux", "display-message", "-p", "-t", pane, "#{bracket_paste_flag}" })
+  if code ~= 0 or vim.trim(flag) ~= "1" then
+    return keep(text, "pane " .. pane .. " is not taking bracketed paste, so nothing was typed into it")
   end
-  if M.run({ "tmux", "paste-buffer", "-d", "-p", "-b", "review-notes", "-t", pane }) ~= 0 then
-    return false, "tmux could not paste into " .. pane
+
+  -- A buffer of this send's own, deleted by the paste (-d): two nvims
+  -- sending at once cannot paste each other's notes, and nothing is left in
+  -- the paste-buffer history. The newline on the end keeps a second batch,
+  -- sent before the first has been submitted, from running on from the
+  -- first one's last line; inside a bracketed paste it is only a line break.
+  sends = sends + 1
+  local buffer = ("review-notes-%d-%d"):format(vim.fn.getpid(), sends)
+  if M.run({ "tmux", "load-buffer", "-b", buffer, "-" }, text .. "\n") ~= 0 then
+    return keep(text, "tmux would not take the notes")
+  end
+  if M.run({ "tmux", "paste-buffer", "-d", "-p", "-b", buffer, "-t", pane }) ~= 0 then
+    M.run({ "tmux", "delete-buffer", "-b", buffer })
+    return keep(text, "tmux could not paste into " .. pane)
   end
   M.notes = {}
+  pcall(vim.fn.delete, M.unsent_file)
   return true, pane
 end
 
@@ -203,8 +247,8 @@ function M.setup()
   map("n", "<leader>gm", M.send_and_report, { desc = "Send review notes to the agent" })
 
   -- Notes still unsent when nvim goes are sent on the way out. Nothing can
-  -- be shown at that point, which is why a failed send also leaves the notes
-  -- on the clipboard.
+  -- be shown at that point, which is why a failed send leaves the notes in a
+  -- file as well as on the clipboard (see `keep`).
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = vim.api.nvim_create_augroup("review_notes", { clear = true }),
     callback = function()

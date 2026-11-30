@@ -28,21 +28,43 @@ local function eq(got, want)
 end
 
 -- A fake tmux. `answers` maps the tmux subcommand to { code, stdout }; every
--- call is recorded with its arguments and stdin.
+-- call is recorded with its arguments and stdin. Asking a pane whether it has
+-- bracketed paste on is answered by `answers.bracket`, and is "yes" unless a
+-- test says otherwise. The clipboard and the unsent-notes file are faked too,
+-- so a test run never touches the real ones.
 local function fake_tmux(M, answers)
   local calls = {}
+  M.unsent_file = vim.fn.tempname()
+  M.copied = nil
+  M.copy = function(text)
+    M.copied = text
+    return true
+  end
   M.env = function(name)
     return ({ TMUX = "/tmp/sock,1,0", TMUX_PANE = "%1" })[name]
   end
   M.run = function(cmd, stdin)
     table.insert(calls, { cmd = cmd, stdin = stdin })
     local a = answers[cmd[2]] or { 0, "" }
+    if cmd[2] == "display-message" and cmd[#cmd]:find("bracket_paste_flag", 1, true) then
+      a = answers.bracket or { 0, "1\n" }
+    end
     if type(a) == "function" then
       a = a(cmd)
     end
     return a[1], a[2]
   end
   return calls
+end
+
+local function read(path)
+  local f = io.open(path)
+  if not f then
+    return nil
+  end
+  local text = f:read("*a")
+  f:close()
+  return text
 end
 
 local function called(calls, sub)
@@ -135,24 +157,90 @@ test("send pastes the notes into the target, bracketed, without pressing Enter",
   eq(#M.notes, 0)
 end)
 
-test("with nowhere to send, the notes are kept", function(M)
-  fake_tmux(M, { ["show-options"] = { 0, "" }, ["list-panes"] = { 0, "%1\n" } })
+-- Without bracketed paste tmux turns every newline into Enter: in a shell,
+-- or at a prompt left behind by an agent that has exited, each line of the
+-- notes would be run.
+test("a pane without bracketed paste is never pasted into", function(M)
+  local calls = fake_tmux(M, {
+    ["show-options"] = { 0, "%7\n" },
+    ["display-message"] = { 0, "%7\n" },
+    bracket = { 0, "0\n" },
+  })
   M.add("fix", 1, 1, { path = "a", side = "new" })
+  local text = M.format()
   local ok = M.send()
   eq(ok, false)
+  eq(called(calls, "load-buffer"), nil)
+  eq(called(calls, "paste-buffer"), nil)
   eq(#M.notes, 1)
+  eq(read(M.unsent_file), text .. "\n")
 end)
 
-test("if tmux refuses the paste, the notes are kept", function(M)
-  fake_tmux(M, {
+test("with nowhere to send, the notes are kept, saved to a file and copied", function(M)
+  fake_tmux(M, { ["show-options"] = { 0, "" }, ["list-panes"] = { 0, "%1\n" } })
+  M.add("fix", 1, 1, { path = "a", side = "new" })
+  local text = M.format()
+  local ok, why = M.send()
+  eq(ok, false)
+  eq(#M.notes, 1)
+  eq(read(M.unsent_file), text .. "\n")
+  eq(M.copied, text)
+  assert(why:find(M.unsent_file, 1, true), "the message does not say where the notes are")
+  assert(why:find("clipboard", 1, true), "the message does not mention the clipboard")
+end)
+
+test("the clipboard is only mentioned when the copy worked", function(M)
+  fake_tmux(M, { ["show-options"] = { 0, "" }, ["list-panes"] = { 0, "%1\n" } })
+  M.copy = function()
+    return false
+  end
+  M.add("fix", 1, 1, { path = "a", side = "new" })
+  local _, why = M.send()
+  assert(not why:find("clipboard", 1, true), "claims a copy that did not happen: " .. why)
+  assert(why:find(M.unsent_file, 1, true), "the message does not say where the notes are")
+end)
+
+test("if tmux refuses the paste, the notes are kept and saved, and the buffer removed", function(M)
+  local calls = fake_tmux(M, {
     ["show-options"] = { 0, "%7\n" },
     ["display-message"] = { 0, "%7\n" },
     ["paste-buffer"] = { 1, "" },
   })
   M.add("fix", 1, 1, { path = "a", side = "new" })
+  local text = M.format()
   local ok = M.send()
   eq(ok, false)
   eq(#M.notes, 1)
+  eq(read(M.unsent_file), text .. "\n")
+  local loaded, deleted = called(calls, "load-buffer"), called(calls, "delete-buffer")
+  assert(deleted, "the paste buffer was left behind")
+  eq(deleted.cmd[4], loaded.cmd[4])
+end)
+
+test("each send uses a paste buffer of its own", function(M)
+  local calls = fake_tmux(M, { ["show-options"] = { 0, "%7\n" }, ["display-message"] = { 0, "%7\n" } })
+  M.add("one", 1, 1, { path = "a", side = "new" })
+  M.send()
+  M.add("two", 2, 2, { path = "a", side = "new" })
+  M.send()
+  local names = {}
+  for _, c in ipairs(calls) do
+    if c.cmd[2] == "load-buffer" or c.cmd[2] == "paste-buffer" then
+      table.insert(names, c.cmd[2] .. " " .. c.cmd[vim.fn.index(c.cmd, "-b") + 2])
+    end
+  end
+  eq(#names, 4)
+  eq(names[1]:gsub("^load%-buffer ", ""), names[2]:gsub("^paste%-buffer ", ""))
+  eq(names[3]:gsub("^load%-buffer ", ""), names[4]:gsub("^paste%-buffer ", ""))
+  assert(names[1] ~= names[3], "both sends used the buffer " .. names[1])
+end)
+
+test("a send that works clears away an earlier unsent file", function(M)
+  fake_tmux(M, { ["show-options"] = { 0, "%7\n" }, ["display-message"] = { 0, "%7\n" } })
+  vim.fn.writefile({ "old notes" }, M.unsent_file)
+  M.add("fix", 1, 1, { path = "a", side = "new" })
+  eq(M.send(), true)
+  eq(read(M.unsent_file), nil)
 end)
 
 test("sending with no notes does nothing", function(M)

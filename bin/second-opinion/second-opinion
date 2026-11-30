@@ -1,0 +1,136 @@
+#!/bin/sh
+# second-opinion — have Codex review a commit, a branch, or the uncommitted
+# changes, in a tmux split.
+#
+#   second-opinion commit <sha>
+#   second-opinion branch <base> <branch>   what <branch> changed since <base>
+#   second-opinion changes                  everything not yet committed
+#
+# Called by lazygit (<c-x>, see lazygit/config.yml); works by hand too, from
+# anywhere inside a repo.
+#
+# It writes a short brief and hands it to review-split, the script behind
+# Claude's second-opinion skill (local-config repo), which opens the split,
+# runs the read-only review there, and then leaves the pane as a chat with
+# the reviewer. Nobody is waiting on the result here: the pane is the output.
+#
+# From lazygit's popup the split goes beside the pane the popup was opened
+# over (recorded by prefix + g as @review_origin, see tmux/tmux.conf), and
+# the popup is then hidden, since the split would otherwise open out of
+# sight underneath it. prefix + g brings lazygit back where it was.
+#
+# What leaves the machine: the brief below, and whatever Codex then reads to
+# do the review. It can read any file you can.
+#
+# Exit codes: 2 usage (bad arguments, unknown ref, not in a repo, not in
+# tmux), 1 nothing to review or the split could not be opened.
+set -u
+
+review_split=${SECOND_OPINION_REVIEW_SPLIT:-$HOME/.claude/skills/second-opinion/scripts/review-split}
+
+die() {
+  code=$1
+  shift
+  printf 'second-opinion: %s\n' "$*" >&2
+  exit "$code"
+}
+
+usage() {
+  die 2 "usage: second-opinion commit <sha> | branch <base> <branch> | changes"
+}
+
+# Refs come from lazygit's templates or the command line and are only ever
+# data. Each must name a commit; --end-of-options stops one that begins with
+# a dash from being read as an option to git.
+is_commit() {
+  git rev-parse --verify --quiet --end-of-options "$1^{commit}" > /dev/null 2>&1
+}
+
+[ $# -ge 1 ] || usage
+mode=$1
+shift
+
+top=$(git rev-parse --show-toplevel 2> /dev/null) || die 2 "not inside a git repository"
+[ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || die 2 "not inside tmux"
+cd "$top" || die 2 "cannot enter $top"
+
+case $mode in
+  commit)
+    [ $# -eq 1 ] || usage
+    is_commit "$1" || die 2 "not a commit: $1"
+    sha=$(git rev-parse --verify --end-of-options "$1^{commit}")
+    what="The commit $sha:
+
+    $(git log -1 --format=%s "$sha")
+
+See it with: git show $sha"
+    ;;
+  branch)
+    [ $# -eq 2 ] || usage
+    is_commit "$1" || die 2 "not a branch or commit: $1"
+    is_commit "$2" || die 2 "not a branch or commit: $2"
+    if git diff --quiet --end-of-options "$1...$2"; then
+      die 1 "nothing to review: $2 has no changes since $1"
+    fi
+    what="Everything the branch $2 has changed since it left $1.
+
+See it with: git diff $1...$2
+The commits: git log $1..$2"
+    ;;
+  changes)
+    [ $# -eq 0 ] || usage
+    status=$(git status --short)
+    [ -n "$status" ] || die 1 "nothing to review: the working tree is clean"
+    what="The uncommitted changes, staged and unstaged, including new files.
+
+See them with: git diff HEAD
+New files are not in that diff; read them directly. git status --short says:
+
+$status"
+    ;;
+  *) usage ;;
+esac
+
+tmpbase=${TMPDIR:-/tmp}
+dir=$(mktemp -d "${tmpbase%/}/second-opinion.XXXXXX") || die 1 "could not make a temp directory"
+brief="$dir/brief.md"
+cat > "$brief" <<EOF
+# Review request
+
+Repository: $top
+
+## What to review
+
+$what
+
+## What I want
+
+Nobody has told you what this change was for beyond what its commit messages
+and the code say. Work that out, then tell me whether the change does it
+correctly, and what it gets wrong.
+
+Review only. Do not edit, create or delete any file. Report findings ranked
+by severity, each with file and line, what is wrong, and why it matters. Say
+so plainly if you find nothing.
+EOF
+
+# Beside the pane under lazygit's popup when there is one and it still
+# exists; otherwise beside the pane this was run from.
+target=$TMUX_PANE
+origin=$(tmux show-options -qv @review_origin 2> /dev/null)
+if [ -n "$origin" ] && tmux display-message -p -t "$origin" '#{pane_id}' > /dev/null 2>&1; then
+  target=$origin
+fi
+
+TMUX_PANE=$target "$review_split" "$brief" > /dev/null ||
+  die 1 "could not start the review"
+
+# In lazygit's popup: hide it, exactly as prefix + g would, sweep timer and
+# all, so the split it has just been given is on show.
+case $(tmux display-message -p '#{session_name}' 2> /dev/null) in
+  lazygit-*)
+    tmux run-shell -b -d 1800 "$HOME/bin/lazygit-sweep 1790"
+    tmux detach-client
+    ;;
+  *) echo "Review running in a split beside pane $target." ;;
+esac
