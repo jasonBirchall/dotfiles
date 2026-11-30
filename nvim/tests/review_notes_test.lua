@@ -235,12 +235,41 @@ test("each send uses a paste buffer of its own", function(M)
   assert(names[1] ~= names[3], "both sends used the buffer " .. names[1])
 end)
 
-test("a send that works clears away an earlier unsent file", function(M)
-  fake_tmux(M, { ["show-options"] = { 0, "%7\n" }, ["display-message"] = { 0, "%7\n" } })
-  vim.fn.writefile({ "old notes" }, M.unsent_file)
+test("a send that works removes this nvim's own saved copy", function(M)
+  local answers = {
+    ["show-options"] = { 0, "%7\n" },
+    ["display-message"] = { 0, "%7\n" },
+    bracket = { 0, "0\n" },
+  }
+  fake_tmux(M, answers)
   M.add("fix", 1, 1, { path = "a", side = "new" })
+  eq(M.send(), false)
+  assert(read(M.unsent_file), "the failed send saved nothing")
+  answers.bracket = { 0, "1\n" }
   eq(M.send(), true)
   eq(read(M.unsent_file), nil)
+end)
+
+-- Another nvim's saved notes may be the only copy left of a review whose
+-- editor has closed. Nothing this one does may remove them.
+test("a send that works leaves other saved notes alone", function(M)
+  fake_tmux(M, { ["show-options"] = { 0, "%7\n" }, ["display-message"] = { 0, "%7\n" } })
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  M.unsent_file = dir .. "/mine.md"
+  vim.fn.writefile({ "someone else's notes" }, dir .. "/theirs.md")
+  M.add("fix", 1, 1, { path = "a", side = "new" })
+  eq(M.send(), true)
+  eq(read(dir .. "/theirs.md"), "someone else's notes\n")
+end)
+
+test("the saved copy has a name of this nvim's own, in a directory that is made on demand", function(M)
+  assert(M.unsent_file:find(tostring(vim.fn.getpid()), 1, true), "no pid in " .. M.unsent_file)
+  fake_tmux(M, { ["show-options"] = { 0, "" }, ["list-panes"] = { 0, "%1\n" } })
+  M.unsent_file = vim.fn.tempname() .. "/not/made/yet/notes.md"
+  M.add("fix", 1, 1, { path = "a", side = "new" })
+  M.send()
+  assert(read(M.unsent_file), "nothing was saved")
 end)
 
 test("sending with no notes does nothing", function(M)

@@ -21,8 +21,8 @@
 -- Notes are never thrown away. If there is no pane to send to, if the pane
 -- is not taking bracketed paste (a shell, or an agent that has exited, where
 -- every line would be run as it landed), or if tmux refuses, the notes stay
--- in the list, are written to a file under stdpath("state"), and are copied
--- to the clipboard. That matters most on the way out of nvim, when the list
+-- in the list, are written to a file of this nvim's own under
+-- stdpath("state")/review-notes, and are copied to the clipboard. That matters most on the way out of nvim, when the list
 -- is about to vanish and nothing can be shown.
 --
 -- Tests: nvim --headless -u NONE -l nvim/tests/review_notes_test.lua
@@ -45,8 +45,17 @@ M.env = function(name)
   return vim.env[name]
 end
 
--- The two places unsent notes are kept, also faked by the tests.
-M.unsent_file = vim.fn.stdpath("state") .. "/review-notes-unsent.md"
+-- The two places unsent notes are kept, also faked by the tests. The file
+-- is this nvim's alone (start time and pid in the name): several can be
+-- reviewing at once, and one of them sending must never overwrite or remove
+-- what another saved, which may be the only copy of a review whose editor
+-- has since closed. So files from failed sends are left to pile up in
+-- stdpath("state")/review-notes until they are read and deleted by hand.
+M.unsent_file = ("%s/review-notes/unsent-%s-%d.md"):format(
+  vim.fn.stdpath("state"),
+  os.date("%Y%m%d-%H%M%S"),
+  vim.fn.getpid()
+)
 M.copy = function(text)
   local ok = pcall(vim.fn.setreg, "+", text)
   return ok and vim.fn.getreg("+") == text
@@ -150,7 +159,10 @@ end
 -- Keep notes that could not be sent, and say where they are. The clipboard
 -- is only mentioned if the copy really happened.
 local function keep(text, why)
-  local saved = pcall(vim.fn.writefile, vim.split(text, "\n"), M.unsent_file)
+  local saved = pcall(function()
+    vim.fn.mkdir(vim.fs.dirname(M.unsent_file), "p")
+    vim.fn.writefile(vim.split(text, "\n"), M.unsent_file)
+  end)
   local where = {}
   if saved then
     table.insert(where, "saved to " .. M.unsent_file)
