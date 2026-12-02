@@ -1,0 +1,131 @@
+#!/bin/sh
+# tmux-cheatsheet — searchable cheatsheet of live tmux keybindings, opened in a
+# popup by prefix + ? (see tmux/tmux.conf). The tmux analogue of
+# sway/cheatsheet.sh and gnome/cheatsheet.sh.
+#
+#   tmux-cheatsheet          open interactive fzf lookup (Esc or Enter closes)
+#   tmux-cheatsheet --dump   print the plain formatted list to stdout
+#
+# Reads live server state via `tmux list-keys -N`, so every built-in tmux
+# binding and every custom `bind -N "..."` in tmux.conf stays in sync without
+# a separate menu file. Mouse bindings are dropped to keep the list focused on
+# keyboard shortcuts. When opened from copy mode, [copy] bindings are listed
+# first.
+#
+# Exit codes: 0 ok, 1 not inside tmux (or fzf missing), 2 usage.
+set -u
+
+usage() {
+  echo "usage: tmux-cheatsheet [--dump]" >&2
+  exit 2
+}
+
+dump=0
+case $# in
+  0) ;;
+  1)
+    if [ "$1" = "--dump" ]; then
+      dump=1
+    else
+      usage
+    fi
+    ;;
+  *) usage ;;
+esac
+
+if [ -z "${TMUX:-}" ]; then
+  echo "tmux-cheatsheet: run inside tmux" >&2
+  exit 1
+fi
+
+# Resolve binaries with a nix-profile fallback: popups inherit the tmux
+# server's PATH, which can predate shell PATH additions.
+TMUX_BIN=$(command -v tmux 2>/dev/null || echo "$HOME/.nix-profile/bin/tmux")
+FZF_BIN=$(command -v fzf 2>/dev/null || echo "$HOME/.nix-profile/bin/fzf")
+
+prefix=$("$TMUX_BIN" show-options -gv prefix 2>/dev/null || echo "C-a")
+[ -n "$prefix" ] || prefix="C-a"
+in_mode=$("$TMUX_BIN" display-message -p '#{pane_in_mode}' 2>/dev/null || echo 0)
+
+# emit_table <table> <tag>: list noted bindings for one key table as
+# "<label>\t<note>", skipping mouse events.
+emit_table() {
+  table=$1
+  tag=$2
+  "$TMUX_BIN" list-keys -N -T "$table" -P "" 2>/dev/null | awk -v tag="$tag" '
+    /^(Mouse|Wheel|DoubleClick|TripleClick)/ { next }
+    NF < 2 { next }
+    {
+      key = $1
+      sub(/^[^[:space:]]+[[:space:]]+/, "")
+      if (tag != "")
+        label = tag " " key
+      else
+        label = key
+      printf "%s\t%s\n", label, $0
+    }
+  '
+}
+
+emit_prefix() {
+  emit_table prefix "$prefix"
+  # tmux-resurrect binds without -N; include only when actually bound.
+  if "$TMUX_BIN" list-keys -T prefix C-s 2>/dev/null | grep -q resurrect; then
+    printf '%s C-s\tSave session (resurrect)\n' "$prefix"
+    printf '%s C-r\tRestore session (resurrect)\n' "$prefix"
+  fi
+}
+
+emit_root() {
+  emit_table root ""
+  # vim-tmux-navigator binds without -N; include only when actually bound.
+  if "$TMUX_BIN" list-keys -T root C-h 2>/dev/null | grep -q is_vim; then
+    printf 'C-h/j/k\tSelect pane left/down/up (tmux + nvim)\n'
+  fi
+}
+
+emit_copy() {
+  emit_table copy-mode-vi "[copy]"
+}
+
+emit_all() {
+  if [ "$in_mode" = "1" ]; then
+    emit_copy
+    emit_prefix
+    emit_root
+  else
+    emit_prefix
+    emit_root
+    emit_copy
+  fi
+}
+
+if [ "$dump" -eq 1 ]; then
+  emit_all | awk -F '\t' '{ printf "%-22s  %s\n", $1, $2 }'
+  exit 0
+fi
+
+if [ ! -x "$FZF_BIN" ]; then
+  echo "tmux-cheatsheet: fzf not found" >&2
+  exit 1
+fi
+
+emit_all | awk -F '\t' '
+  BEGIN {
+    key_col  = "\033[38;2;131;165;152m"
+    desc_col = "\033[38;2;235;219;178m"
+    reset    = "\033[0m"
+  }
+  {
+    printf "%s%-22s%s  %s%s%s\n", key_col, $1, reset, desc_col, $2, reset
+  }
+' | FZF_DEFAULT_OPTS="" "$FZF_BIN" \
+  --ansi \
+  --height=100% \
+  --border=none \
+  --layout=reverse \
+  --no-sort \
+  --prompt="tmux > " \
+  --header="prefix is ${prefix} · Esc or Enter to close" \
+  --color="bg:#282828,bg+:#3c3836,fg:#ebdbb2,fg+:#ebdbb2,hl:#fe8019,hl+:#fe8019,prompt:#83a598,pointer:#fe8019,header:#928374,info:#928374" \
+  >/dev/null || true

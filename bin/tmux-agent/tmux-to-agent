@@ -1,0 +1,99 @@
+#!/bin/sh
+# tmux-to-agent — put text from one pane into the prompt of the agent in
+# another, for tmux's copy-mode `a` (tmux/tmux.conf).
+#
+#   tmux-to-agent <pane-id>                  text on stdin, from that pane
+#   tmux-to-agent --paste <buffer> <pane-id> second half, after choosing
+#
+# For the failing test or the error in a shell pane that an agent in the pane
+# beside it should see. The text is pasted into the agent's prompt as one
+# bracketed paste and Enter is not pressed: it sits there to have an
+# instruction typed around it. The agent's pane is then selected.
+#
+# Which pane: the other one in the window when there is exactly one.
+# With several, tmux's pane chooser comes up (press the pane's number) and
+# runs this script again with --paste.
+#
+# Nothing is typed into a pane that is not taking bracketed paste. There
+# tmux would send every newline as Enter, and whatever is in the pane would
+# run the text a line at a time.
+#
+# Exit codes: 2 usage, 1 nothing was sent (and a tmux message says why).
+set -u
+
+usage() {
+  echo "usage: tmux-to-agent <pane-id> | tmux-to-agent --paste <buffer> <pane-id>" >&2
+  exit 2
+}
+
+is_pane() {
+  case $1 in
+    %*[!0-9]* | % | '') return 1 ;;
+    %*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+say() { tmux display-message "to agent: $*"; }
+
+# paste <buffer> <target>: the buffer is gone afterwards either way.
+paste() {
+  if [ "$(tmux display-message -p -t "$2" '#{bracket_paste_flag}')" != 1 ]; then
+    tmux delete-buffer -b "$1"
+    say "pane $2 is not taking bracketed paste, so nothing was typed into it"
+    return 1
+  fi
+  if ! tmux paste-buffer -d -p -b "$1" -t "$2"; then
+    tmux delete-buffer -b "$1"
+    say "tmux could not paste into $2"
+    return 1
+  fi
+  tmux select-pane -t "$2"
+}
+
+if [ "${1:-}" = --paste ]; then
+  [ $# -eq 3 ] || usage
+  case $2 in
+    to-agent-*[!0-9]* | to-agent-) usage ;;
+    to-agent-*) ;;
+    *) usage ;;
+  esac
+  is_pane "$3" || usage
+  paste "$2" "$3"
+  exit $?
+fi
+
+if [ $# -ne 1 ] || ! is_pane "$1"; then
+  usage
+fi
+from=$1
+
+text=$(cat)
+if [ -z "$text" ]; then
+  say "nothing selected"
+  exit 1
+fi
+
+others=$(tmux list-panes -t "$from" -F '#{pane_id}' | grep -vx -- "$from")
+if [ -z "$others" ]; then
+  say "no other pane in this window"
+  exit 1
+fi
+
+# A buffer of this send's own: two sends at once cannot paste each other's
+# text, and the paste deletes it (-d), so nothing is left in the history.
+buffer="to-agent-$$"
+printf '%s\n' "$text" | tmux load-buffer -b "$buffer" - || {
+  say "tmux would not take the text"
+  exit 1
+}
+
+if [ "$(printf '%s\n' "$others" | wc -l | tr -d ' ')" = 1 ]; then
+  paste "$buffer" "$others"
+  exit $?
+fi
+
+# Several candidates: ask. If the chooser is dismissed the text stays in the
+# buffer, where prefix + ] or choose-buffer can still get at it.
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+tmux display-panes -d 0 -t "$from" "run-shell \"'$self' --paste $buffer '%%'\""

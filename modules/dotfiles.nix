@@ -53,6 +53,24 @@
       source = ../bin/second-opinion/second-opinion;
       executable = true;
     };
+
+    # tmux copy-mode helpers for working beside an agent (see tmux/tmux.conf):
+    # `a` sends the selection to the agent's pane, `p` then `O` opens a cited
+    # file at its line
+    "bin/tmux-to-agent" = {
+      source = ../bin/tmux-agent/tmux-to-agent;
+      executable = true;
+    };
+    "bin/tmux-edit-at" = {
+      source = ../bin/tmux-agent/tmux-edit-at;
+      executable = true;
+    };
+
+    # Searchable cheatsheet of live tmux keybindings for prefix + ? (see tmux/tmux.conf)
+    "bin/tmux-cheatsheet" = {
+      source = ../bin/tmux-cheatsheet/tmux-cheatsheet;
+      executable = true;
+    };
   } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
     ".config/sway/config".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/sway/config";
     ".config/sway/cheatsheet.sh".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/sway/cheatsheet.sh";

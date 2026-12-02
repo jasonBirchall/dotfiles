@@ -1,0 +1,104 @@
+#!/bin/sh
+# tmux-edit-at — open a file an agent has cited, at the line it cited, for
+# tmux's copy-mode `p` then `O` (tmux/tmux.conf).
+#
+#   tmux-edit-at <pane-id> <pane-directory> <path[:line[:column]]>
+#
+# Agents write things like modules/packages.nix:151 all day. This opens that
+# file in nvim, in a popup over the pane, with the cursor on the line.
+#
+# Where the path is looked for, in order: as written (absolute, or ~/…),
+# under the pane's directory, under the top of the git repo the pane is in
+# (agents cite from the top whichever folder you are in), and then the same
+# again without a leading a/ or b/, which is how a diff writes paths.
+#
+# The path is text from a pane, which anything may have printed, and it ends
+# up on a command line. So it is held to letters, digits and _ . ~ / - + @,
+# may not begin with a dash, and must name a file that exists. The pane's
+# directory is tmux's own, but goes inside single quotes, so one with a
+# quote in it is refused rather than escaped.
+#
+# Exit codes: 2 usage or a refused argument, 1 no such file.
+set -u
+
+say() { tmux display-message -t "$pane" "$*"; }
+
+[ $# -eq 3 ] || {
+  echo "usage: tmux-edit-at <pane-id> <pane-directory> <path[:line[:column]]>" >&2
+  exit 2
+}
+pane=$1
+dir=$2
+match=$3
+
+case $pane in
+  %*[!0-9]* | % | '') exit 2 ;;
+  %*) ;;
+  *) exit 2 ;;
+esac
+
+refuse() {
+  say "not a file path: $1"
+  exit 2
+}
+case $dir in
+  *\'*) refuse "the pane's directory has a quote in it" ;;
+esac
+
+# Split path:line:column from the right, so only numbers come off.
+path=$match
+line=1
+column=1
+case $path in
+  *:*:*:*) refuse "$match" ;;
+  *:*:*)
+    column=${path##*:}
+    path=${path%:*}
+    line=${path##*:}
+    path=${path%:*}
+    ;;
+  *:*)
+    line=${path##*:}
+    path=${path%:*}
+    ;;
+esac
+case $path in
+  '' | -* | *[!A-Za-z0-9_.~/+@-]*) refuse "$match" ;;
+esac
+case $line$column in
+  *[!0-9]*) refuse "$match" ;;
+esac
+[ -n "$line" ] && [ -n "$column" ] || refuse "$match"
+
+top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null) || top=
+
+# find_file <path>: prints the first place it exists as a file.
+find_file() {
+  case $1 in
+    /*) set -- "$1" ;;
+    \~/*) set -- "$HOME/${1#??}" ;;
+    *) set -- "$dir/$1" ${top:+"$top/$1"} ;;
+  esac
+  for candidate in "$@"; do
+    if [ -f "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+file=$(find_file "$path") || case $path in
+  a/* | b/*) file=$(find_file "${path#?/}") || file= ;;
+  *) file= ;;
+esac
+if [ -z "$file" ]; then
+  say "no such file: $path"
+  exit 1
+fi
+case $file in
+  *\'*) refuse "the file's path has a quote in it" ;;
+esac
+
+tmux display-popup -E -w 90% -h 90% -t "$pane" -d "$dir" \
+  "nvim '+call cursor($line, $column)' -- '$file'"
