@@ -5,6 +5,11 @@
 --   <leader>gN   show the notes so far
 --   <leader>gm   send them now
 --
+-- Two more keys send something straight away, with nothing collected first:
+--
+--   <leader>ga   (visual) the selected lines, with their path and numbers
+--   <leader>ga   (normal) this line's diagnostics, with the line itself
+--
 -- Leaving nvim with notes unsent sends them too, so the usual round trip is:
 -- X in lazygit, note as you read, q.
 --
@@ -22,8 +27,10 @@
 -- is not taking bracketed paste (a shell, or an agent that has exited, where
 -- every line would be run as it landed), or if tmux refuses, the notes stay
 -- in the list, are written to a file of this nvim's own under
--- stdpath("state")/review-notes, and are copied to the clipboard. That matters most on the way out of nvim, when the list
--- is about to vanish and nothing can be shown.
+-- stdpath("state")/review-notes, and are copied to the clipboard. That
+-- matters most on the way out of nvim, when the list is about to vanish and
+-- nothing can be shown. (Code and diagnostics are not kept: they can be
+-- sent again.)
 --
 -- Tests: nvim --headless -u NONE -l nvim/tests/review_notes_test.lua
 
@@ -176,6 +183,39 @@ local function keep(text, why)
   return false, why .. "; notes " .. table.concat(where, " and ")
 end
 
+-- Paste text into the agent's prompt. Returns true and the pane, or false
+-- and why not. Nothing is typed unless the whole of it can be.
+function M.paste(text)
+  local pane = M.target()
+  if not pane then
+    return false, "no agent pane found"
+  end
+
+  -- paste-buffer -p brackets the paste only if the program in the pane has
+  -- asked for bracketed paste. If it has not, tmux sends each newline as
+  -- Enter, and the text would be run line by line by whatever is there.
+  local code, flag = M.run({ "tmux", "display-message", "-p", "-t", pane, "#{bracket_paste_flag}" })
+  if code ~= 0 or vim.trim(flag) ~= "1" then
+    return false, "pane " .. pane .. " is not taking bracketed paste, so nothing was typed into it"
+  end
+
+  -- A buffer of this send's own, deleted by the paste (-d): two nvims
+  -- sending at once cannot paste each other's text, and nothing is left in
+  -- the paste-buffer history. The newline on the end keeps a second paste,
+  -- sent before the first has been submitted, from running on from the
+  -- first one's last line; inside a bracketed paste it is only a line break.
+  sends = sends + 1
+  local buffer = ("review-notes-%d-%d"):format(vim.fn.getpid(), sends)
+  if M.run({ "tmux", "load-buffer", "-b", buffer, "-" }, text .. "\n") ~= 0 then
+    return false, "tmux would not take the text"
+  end
+  if M.run({ "tmux", "paste-buffer", "-d", "-p", "-b", buffer, "-t", pane }) ~= 0 then
+    M.run({ "tmux", "delete-buffer", "-b", buffer })
+    return false, "tmux could not paste into " .. pane
+  end
+  return true, pane
+end
+
 -- Returns true and the pane, or false and why not. Notes are only dropped
 -- once tmux has taken them.
 function M.send()
@@ -183,36 +223,55 @@ function M.send()
     return false, "no notes"
   end
   local text = M.format()
-  local pane = M.target()
-  if not pane then
-    return keep(text, "no agent pane found")
-  end
-
-  -- paste-buffer -p brackets the paste only if the program in the pane has
-  -- asked for bracketed paste. If it has not, tmux sends each newline as
-  -- Enter, and the notes would be run line by line by whatever is there.
-  local code, flag = M.run({ "tmux", "display-message", "-p", "-t", pane, "#{bracket_paste_flag}" })
-  if code ~= 0 or vim.trim(flag) ~= "1" then
-    return keep(text, "pane " .. pane .. " is not taking bracketed paste, so nothing was typed into it")
-  end
-
-  -- A buffer of this send's own, deleted by the paste (-d): two nvims
-  -- sending at once cannot paste each other's notes, and nothing is left in
-  -- the paste-buffer history. The newline on the end keeps a second batch,
-  -- sent before the first has been submitted, from running on from the
-  -- first one's last line; inside a bracketed paste it is only a line break.
-  sends = sends + 1
-  local buffer = ("review-notes-%d-%d"):format(vim.fn.getpid(), sends)
-  if M.run({ "tmux", "load-buffer", "-b", buffer, "-" }, text .. "\n") ~= 0 then
-    return keep(text, "tmux would not take the notes")
-  end
-  if M.run({ "tmux", "paste-buffer", "-d", "-p", "-b", buffer, "-t", pane }) ~= 0 then
-    M.run({ "tmux", "delete-buffer", "-b", buffer })
-    return keep(text, "tmux could not paste into " .. pane)
+  local ok, detail = M.paste(text)
+  if not ok then
+    return keep(text, detail)
   end
   M.notes = {}
   pcall(vim.fn.delete, M.unsent_file)
-  return true, pane
+  return true, detail
+end
+
+local function place(loc, lines)
+  local side = loc.side == "old" and " (old side, before the change)" or ""
+  return loc.path .. ":" .. lines .. side
+end
+
+-- A fence one backtick longer than the longest run inside it, so a selected
+-- line that is itself a fence cannot close the block early.
+local function fenced(lines, filetype)
+  local longest = 2
+  for _, line in ipairs(lines) do
+    for run in line:gmatch("`+") do
+      longest = math.max(longest, #run)
+    end
+  end
+  local fence = ("`"):rep(longest + 1)
+  local out = { fence .. (filetype or "") }
+  vim.list_extend(out, lines)
+  table.insert(out, fence)
+  return out
+end
+
+function M.selection_text(loc, first, last, lines, filetype)
+  local out = { place(loc, M.range(first, last)) .. ":", "" }
+  vim.list_extend(out, fenced(lines, filetype))
+  return table.concat(out, "\n")
+end
+
+-- `diags` are vim.diagnostic.get() entries for one line: lnum and col count
+-- from 0 there, and from 1 here, as an editor shows them.
+function M.diagnostics_text(loc, diags, line, filetype)
+  local out = { ("Diagnostics at %s:"):format(place(loc, tostring(diags[1].lnum + 1))), "" }
+  for _, d in ipairs(diags) do
+    local severity = (vim.diagnostic.severity[d.severity] or "error"):lower()
+    local message = d.message:gsub("%s*\n%s*", " ")
+    local source = d.source and (" (" .. d.source .. ")") or ""
+    table.insert(out, ("- %d:%d %s: %s%s"):format(d.lnum + 1, d.col + 1, severity, message, source))
+  end
+  table.insert(out, "")
+  vim.list_extend(out, fenced({ line }, filetype))
+  return table.concat(out, "\n")
 end
 
 local function notify(msg, level)
@@ -242,8 +301,47 @@ function M.send_and_report()
   end
 end
 
+local function paste_and_report(text)
+  local ok, detail = M.paste(text)
+  if ok then
+    notify("Sent to pane " .. detail .. ". Press Enter there to submit.")
+  else
+    notify(detail, vim.log.levels.WARN)
+  end
+end
+
+function M.send_selection(first, last)
+  if first > last then
+    first, last = last, first
+  end
+  local lines = vim.api.nvim_buf_get_lines(0, first - 1, last, false)
+  paste_and_report(M.selection_text(M.location(), first, last, lines, vim.bo.filetype))
+end
+
+function M.send_diagnostics()
+  local lnum = vim.fn.line(".") - 1
+  local diags = vim.diagnostic.get(0, { lnum = lnum })
+  if #diags == 0 then
+    notify("No diagnostics on this line.")
+    return
+  end
+  table.sort(diags, function(a, b)
+    if a.severity ~= b.severity then
+      return a.severity < b.severity
+    end
+    return a.col < b.col
+  end)
+  paste_and_report(M.diagnostics_text(M.location(), diags, vim.api.nvim_get_current_line(), vim.bo.filetype))
+end
+
 function M.setup()
   local map = vim.keymap.set
+  map("x", "<leader>ga", function()
+    local first, last = vim.fn.line("v"), vim.fn.line(".")
+    vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+    M.send_selection(first, last)
+  end, { desc = "Send these lines to the agent" })
+  map("n", "<leader>ga", M.send_diagnostics, { desc = "Send this line's diagnostics to the agent" })
   map("n", "<leader>gn", function()
     local l = vim.fn.line(".")
     M.note_here(l, l)

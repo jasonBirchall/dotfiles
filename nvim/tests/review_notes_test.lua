@@ -272,6 +272,71 @@ test("the saved copy has a name of this nvim's own, in a directory that is made 
   assert(read(M.unsent_file), "nothing was saved")
 end)
 
+-- Sending code and diagnostics: the same paste as the notes, but nothing is
+-- collected first and nothing needs keeping if it fails.
+
+test("a selection is its place, then the lines in a fenced block", function(M)
+  eq(
+    M.selection_text({ path = "nvim/lua/x.lua", side = "new" }, 4, 5, { "local a = 1", "return a" }, "lua"),
+    table.concat({ "nvim/lua/x.lua:4-5:", "", "```lua", "local a = 1", "return a", "```" }, "\n")
+  )
+end)
+
+test("a selection from the old side of a diff says so", function(M)
+  local text = M.selection_text({ path = "a.sh", side = "old" }, 2, 2, { "x=1" }, "sh")
+  assert(text:find("a.sh:2 (old side, before the change):", 1, true), text)
+end)
+
+-- A line holding ``` would end a three-backtick fence early, and the rest
+-- of the selection would read as prose.
+test("the fence is longer than any run of backticks in the selection", function(M)
+  local text = M.selection_text({ path = "a.md", side = "new" }, 1, 1, { "```sh" }, "markdown")
+  eq(vim.split(text, "\n")[3], "````markdown")
+end)
+
+test("diagnostics are listed with place, severity, message and source", function(M)
+  local diags = {
+    { lnum = 11, col = 4, severity = 1, message = "undefined global `foo`", source = "lua_ls" },
+    { lnum = 11, col = 0, severity = 2, message = "unused\nvariable" },
+  }
+  eq(
+    M.diagnostics_text({ path = "nvim/lua/x.lua", side = "new" }, diags, "  foo()", "lua"),
+    table.concat({
+      "Diagnostics at nvim/lua/x.lua:12:",
+      "",
+      "- 12:5 error: undefined global `foo` (lua_ls)",
+      "- 12:1 warn: unused variable",
+      "",
+      "```lua",
+      "  foo()",
+      "```",
+    }, "\n")
+  )
+end)
+
+test("paste puts any text into the target, bracketed, without pressing Enter", function(M)
+  local calls = fake_tmux(M, { ["show-options"] = { 0, "%7\n" }, ["display-message"] = { 0, "%7\n" } })
+  eq({ M.paste("some code") }, { true, "%7" })
+  eq(called(calls, "load-buffer").stdin, "some code\n")
+  assert(vim.tbl_contains(called(calls, "paste-buffer").cmd, "-p"), "paste is not bracketed")
+  eq(called(calls, "send-keys"), nil)
+end)
+
+-- Code can be selected again; only review notes are worth a file.
+test("a paste that fails says why, types nothing and saves nothing", function(M)
+  local calls = fake_tmux(M, {
+    ["show-options"] = { 0, "%7\n" },
+    ["display-message"] = { 0, "%7\n" },
+    bracket = { 0, "0\n" },
+  })
+  local ok, why = M.paste("rm -rf x")
+  eq(ok, false)
+  assert(why:find("bracketed paste", 1, true), why)
+  eq(called(calls, "paste-buffer"), nil)
+  eq(read(M.unsent_file), nil)
+  eq(M.copied, nil)
+end)
+
 test("sending with no notes does nothing", function(M)
   local calls = fake_tmux(M, {})
   eq(M.send(), false)

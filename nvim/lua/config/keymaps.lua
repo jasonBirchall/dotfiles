@@ -19,6 +19,7 @@ vim.keymap.set("n", "<leader>zI", "<cmd>Telekasten insert_img_link<CR>")
 -- Call insert link automatically when we start typing a link
 vim.keymap.set("i", "[[", "<cmd>Telekasten insert_link<CR>")
 
--- Review notes: comment on a diff and send the lot to the agent's tmux pane.
--- <leader>gn / gN / gm, explained in lua/review_notes.lua.
+-- Review notes: comment on a diff and send the lot to the agent's tmux pane
+-- (<leader>gn / gN / gm), or send the selection or this line's diagnostics
+-- there at once (<leader>ga). Explained in lua/review_notes.lua.
 require("review_notes").setup()
