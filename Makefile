@@ -1,5 +1,16 @@
 SHELL := /bin/bash
 
+# Where Nix and Home Manager put their commands. Added to the end of PATH so a
+# `make bootstrap` on a new machine can use the nix it has only just
+# installed: the installer edits shell start-up files, which this make, and
+# the shell it was started from, have already read.
+export PATH := $(PATH):/nix/var/nix/profiles/default/bin:$(HOME)/.nix-profile/bin
+
+# One target at a time, whatever -j says. `bootstrap` lists its steps as
+# prerequisites and depends on their order (nix before hm, local-sync before
+# hm); in parallel they would start together.
+.NOTPARALLEL:
+
 # Defaults to .#<username>-<distro>. flake.nix keys homeConfigurations on both
 # because the same username exists on hosts running different distros, and the
 # distro decides which desktop assumptions apply. Override with FLAKE=.#name.
@@ -114,13 +125,23 @@ nix:
 	  curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install --no-confirm; \
 	fi
 
+# The home-manager command is itself installed by Home Manager
+# (programs.home-manager.enable in home.nix), so it does not exist until the
+# first switch has run. On a new machine that first switch is done by the
+# Home Manager this flake's lock file names, fetched and run by nix; every
+# switch after that uses the installed command.
 .PHONY: hm
 hm:
 	@test "$(DISTRO)" != unknown || { \
 	  echo "Unrecognised distro, so the flake attribute cannot be chosen." >&2; \
 	  echo "Set it explicitly: make hm DISTRO=fedora|ubuntu" >&2; exit 1; }
 	@echo "Applying Home Manager flake $(FLAKE)…"
-	home-manager switch --flake "$(FLAKE)"
+	@if command -v home-manager >/dev/null 2>&1; then \
+	  home-manager switch --flake "$(FLAKE)"; \
+	else \
+	  echo "No home-manager command yet (first run on this machine): running the one this flake is locked to."; \
+	  nix --extra-experimental-features 'nix-command flakes' run --inputs-from . home-manager -- switch --flake "$(FLAKE)"; \
+	fi
 
 # nvidia is not in the dependency list: it is Fedora-only and this laptop line
 # ships Intel graphics. Run `make nvidia` explicitly on a machine that needs it.
