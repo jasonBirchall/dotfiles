@@ -253,9 +253,70 @@ rex.action{
   end,
 }
 
+-- ctrl+a i: what tmux's status-right used to show, on demand. Rex has no
+-- status bar to put it in, so it opens in a small floating pane.
+local STATUS_LABEL = "status"
+local STATUS_SCRIPT = [=[
+row() { printf '  \033[2m%-9s\033[0m %s\n' "$1" "$2"; }
+uv="$HOME/.nix-profile/bin/uv"
+printf '\n'
+row Date "$(date '+%a %d %b %H:%M')"
+row Battery "$(pmset -g batt 2>/dev/null | awk -F'\t' 'NR == 2 { sub(/ present:.*/, "", $2); print $2 }')"
+ctx=$(kubectl config current-context 2>/dev/null) || ctx=
+row Kube "${ctx:-none}"
+# cd first: both scripts are run from ~/bin, as tmux.conf ran them.
+row Wakatime "$(cd "$HOME/bin" && "$uv" run view.py today 2>/dev/null || echo unavailable)"
+printf '\n'
+(cd "$HOME/bin" && "$uv" run connection-checker.py 2>/dev/null) | sed 's/^/  /'
+printf '\n  \033[2mpress any key to close\033[0m'
+old=$(stty -g); stty -icanon -echo
+dd bs=1 count=1 >/dev/null 2>&1
+stty "$old"
+]=]
+
+rex.action{
+  name  = "status_popup",
+  title = "Show Status",
+  description = "Show date, battery, kube context, Wakatime and connection in a floating pane.",
+  run   = function(ctx, args)
+    if ctx.block_id == nil then error("no focused pane", 0) end
+    local view, err = rex.session.view{}
+    if view == nil then error(err, 0) end
+    local window = window_of(view, ctx.block_id)
+    if window == nil then error("the focused pane is not in a tab", 0) end
+
+    -- Already open in this tab: focus it, don't stack a second one.
+    for _, l in ipairs(window.layers or {}) do
+      if l.kind ~= "tiled" then
+        for _, b in ipairs(l.blocks or {}) do
+          if b.label == STATUS_LABEL then
+            local _, e = rex.session.set_layer_state{
+              layer_id = l.layer_id, state = "normal", focus = true }
+            if e ~= nil then error(e, 0) end
+            return
+          end
+        end
+      end
+    end
+
+    local _, e = rex.session.new_layer{
+      window_id = window.window_id,
+      bounds    = { 0.3, 0.25, 0.4, 0.5 },
+      focus     = true,
+      layout    = { block = {
+        flavor  = "com.superlogical.terminal.shell",
+        label   = STATUS_LABEL,
+        options = { command = { "sh", "-c", STATUS_SCRIPT } },
+      } },
+    }
+    if e ~= nil then error(e, 0) end
+  end,
+}
+
 rex.bind("ctrl+a>c", "new_numbered_tab")
 rex.bind("alt+cmd+w", "close_tab_back")
 rex.bind("ctrl+a>shift+7", "close_tab_back")
 rex.bind("cmd+t", "new_numbered_tab")
 rex.bind("ctrl+a>g", "lazygit_toggle")
 rex.bind("ctrl+a>e", "scrollback_in_nvim")
+rex.bind("ctrl+a>i", "status_popup")
