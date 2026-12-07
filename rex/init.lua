@@ -9,6 +9,7 @@ rex.bind("ctrl+a>r", "client.config.reload")
 
 -- tmux's built-in defaults, not lines in tmux.conf.
 rex.bind("ctrl+a>z", "pane.zoom")
+rex.bind("ctrl+a>[", "pane.copy_mode.enter")
 for i = 1, 9 do
   rex.bind("ctrl+a>" .. i, "client.tab.goto", { index = i })
 end
