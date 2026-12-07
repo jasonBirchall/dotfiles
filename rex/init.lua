@@ -227,7 +227,35 @@ rex.action{
   end,
 }
 
+-- Close the tab and return to the one used before it, as tmux does when a
+-- window is killed, where Rex's own Close Tab moves to a neighbour. The tab
+-- is closed here, by id; then the app is asked to Navigate Back, which goes
+-- to the pane used before this one and so to its tab.
+rex.action{
+  name  = "close_tab_back",
+  title = "Close Tab and Go Back",
+  description = "Close the tab and return to the tab used before it.",
+  run   = function(ctx, args)
+    if ctx.block_id == nil then error("no focused pane", 0) end
+    local view, err = rex.session.view{}
+    if view == nil then error(err, 0) end
+    local window = window_of(view, ctx.block_id)
+    if window == nil then error("the focused pane is not in a tab", 0) end
+
+    local _, cerr = rex.session.close_window{ window_id = window.window_id }
+    if cerr ~= nil then error(cerr, 0) end
+
+    -- Not when that was the last tab: there is nowhere in this session to go
+    -- back to. Without a client (run from the CLI) there is nobody to ask.
+    if #view.windows > 1 then
+      pcall(rex.client.queue, "client.navigate.back")
+    end
+  end,
+}
+
 rex.bind("ctrl+a>c", "new_numbered_tab")
+rex.bind("alt+cmd+w", "close_tab_back")
+rex.bind("ctrl+a>shift+7", "close_tab_back")
 rex.bind("cmd+t", "new_numbered_tab")
 rex.bind("ctrl+a>g", "lazygit_toggle")
 rex.bind("ctrl+a>e", "scrollback_in_nvim")
