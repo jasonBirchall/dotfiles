@@ -172,6 +172,7 @@ Dedicated keys (`XF86AudioRaiseVolume`, `XF86AudioPlay`, etc.) work where the ke
 | GNOME Shell extension (top CPU or memory process in the panel) | `gnome/top-consumer@jsond` |
 | AeroSpace (macOS) | `aerospace/aerospace.toml` |
 | tmux | `tmux/tmux.conf` |
+| Rex (macOS) | `rex/init.lua` |
 | Neovim | `nvim/` |
 | System packages | `fedora/system-packages.txt`, `ubuntu/system-packages.txt`, `mac/Brewfile` |
 | User packages and config | `home.nix`, `modules/` |

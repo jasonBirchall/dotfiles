@@ -140,5 +140,35 @@
     # mac/Brewfile). Out-of-store for the same reason as sway/config: an edit
     # needs a reload (ctrl-alt-shift-r), not a `make hm`.
     ".config/aerospace/aerospace.toml".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/aerospace/aerospace.toml";
+
+    # Rex, the terminal multiplexer (the app is a cask in mac/Brewfile).
+    # Out-of-store like aerospace.toml: an edit needs `rex config reload`,
+    # not a `make hm`.
+    ".config/rex/init.lua".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/rex/init.lua";
+  };
+
+  # Keeps every Rex tab named "<position>.<directory>" (rex/tab-names.lua).
+  # Rex's init.lua is never sent events, so the script has to run on its own,
+  # for as long as the Rex server does. It is run from the store, not from
+  # the repo: a launchd agent reading under ~/Documents trips macOS's privacy
+  # prompt. So an edit to the script needs a `make hm`, which restarts it.
+  # --autostart=false: with Rex not running, fail and let launchd try again
+  # rather than start a server nobody asked for.
+  launchd.agents.rex-tab-names = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+        "--autostart=false"
+        "do"
+        "${../rex/tab-names.lua}"
+        "--all"
+      ];
+      RunAtLoad = true;
+      KeepAlive = true;
+      ThrottleInterval = 30;
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/rex-tab-names.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/rex-tab-names.log";
+    };
   };
 }
