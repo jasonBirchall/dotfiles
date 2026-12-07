@@ -16,10 +16,14 @@
     ".claude/hooks".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/hooks";
     ".claude/skills".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/skills";
     ".claude/agents".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/agents";
-    # Standing instructions for Codex, the second-opinion reviewer: what I
-    # count as good work. Only this one file is linked; the rest of ~/.codex
-    # is Codex's own state (login, session records).
-    ".codex/AGENTS.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/codex/AGENTS.md";
+    # Standing rules for every agent on the machine: commits, pull requests,
+    # issues, and what I count as good work. One file, linked to the place
+    # each agent reads its global rules from. In ~/.codex and ~/.gemini only
+    # this file is linked; the rest is the tool's own state (login, session
+    # records).
+    ".claude/CLAUDE.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/AGENTS.md";
+    ".codex/AGENTS.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/AGENTS.md";
+    ".gemini/GEMINI.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/AGENTS.md";
 
     # Custom scripts
     "bin/connection-checker.py".source = ../bin/connection-checker/connection-checker.py;
