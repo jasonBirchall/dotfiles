@@ -216,6 +216,14 @@ rex.action{
     local _, lerr = rex.session.set_window_label{
       window_id = w.window_id, label = index .. "." .. name }
     if lerr ~= nil then error(lerr, 0) end
+
+    -- Show it. new_window makes the tab the session's active one, but the
+    -- app that pressed the key does not switch to it by itself. Without a
+    -- client (run from the CLI) there is nobody to ask, which is fine.
+    -- By id, not by position: the app may not have heard of the new tab yet
+    -- when it gets to this, and "go to tab 4" of three does nothing.
+    pcall(rex.client.queue, "session.select",
+      { session_id = ctx.session_id, window_id = w.window_id })
   end,
 }
 
