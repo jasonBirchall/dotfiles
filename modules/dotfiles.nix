@@ -149,6 +149,11 @@
     # Out-of-store like aerospace.toml: an edit needs `rex config reload`,
     # not a `make hm`.
     ".config/rex/init.lua".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/rex/init.lua";
+
+    # Hammerspoon raises scripted notifications (the app is a cask in
+    # mac/Brewfile). The whole directory is linked, as for nvim, so a new
+    # file under notifiers/ is picked up without a `make hm`.
+    ".hammerspoon".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/hammerspoon";
   };
 
   # Keeps every Rex tab named "<position>.<directory>" (rex/tab-names.lua).

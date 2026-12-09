@@ -22,6 +22,8 @@ cask "docker-desktop"
 cask "firefox"
 cask "font-hack-nerd-font"
 cask "ghostty"
+# Scripted notifications; config in hammerspoon/.
+cask "hammerspoon"
 cask "meetily"
 cask "obsidian"
 cask "rex-app"
