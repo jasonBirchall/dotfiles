@@ -97,6 +97,13 @@
     github-cli
     exercism
     oha # HTTP load generator; used against the AMO scanners' Cloud Run services
+
+    # Yardstick (Mozilla's Grafana) access for the yardstick:grafana skill.
+    # Yardstick sits behind IAP, so start the proxy first:
+    #   mzcld iap --host yardstick.mozilla.org --proxy --port 3000
+    # and point gcx at http://localhost:3000.
+    gcx
+    (callPackage ../pkgs/mzcld.nix { })
   ] ++ lib.optionals stdenv.hostPlatform.isLinux [
     # Wayland/X/desktop plumbing, Linux kernel interfaces, and tools whose
     # nixpkgs build is Linux-only. (gcc: macOS uses Apple clang; Nix's gcc on
