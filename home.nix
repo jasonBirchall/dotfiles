@@ -12,6 +12,7 @@
     ./modules/shell.nix # bash/zsh, fzf, session vars & PATH
     ./modules/tmux.nix # programs.tmux
     ./modules/dotfiles.nix # home.file symlinks
+    ./modules/firstmate.nix # npm helper tools for firstmate
 
     # services.nix (systemd user units) and gnome.nix (dconf) are imported by
     # flake.nix on Linux hosts only — systemd.user.* options don't exist in

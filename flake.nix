@@ -7,9 +7,19 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Neither is in nixpkgs; both publish their own flake. See
+    # modules/firstmate.nix for what they are for.
+    treehouse = {
+      url = "github:kunchenguid/treehouse";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    no-mistakes = {
+      url = "github:kunchenguid/no-mistakes";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { nixpkgs, home-manager, ... }:
+  outputs = { nixpkgs, home-manager, treehouse, no-mistakes, ... }:
     let
       # Username/home dir, system and host distro are the only per-machine
       # bits, so inject them here and keep home.nix machine-agnostic. Add a
@@ -46,6 +56,12 @@
               home.homeDirectory = homeDirectory;
               _module.args.distro = distro;
               _module.args.dotfilesDir = "${homeDirectory}/Documents/workarea/${dotfilesRepo}";
+              # Added here, not in modules/firstmate.nix: these come from
+              # flake inputs, which modules cannot see.
+              home.packages = [
+                treehouse.packages.${system}.default
+                no-mistakes.packages.${system}.default
+              ];
             }
             ./home.nix
           ] ++ nixpkgs.lib.optionals (!isDarwin) [
