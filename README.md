@@ -83,7 +83,7 @@ A few files are personal enough that I don't publish them. They live in a privat
 
 That target runs as part of `make bootstrap`, ahead of Home Manager, because `home.nix` references files inside `local-config/` and the clone has to land first.
 
-If you've cloned this repo without access to the private one, `make hm` and `make bootstrap` will fail at the `local-sync` step. Comment out the lines in `home.nix` that reference `local-config/`, or run the individual targets that don't depend on it.
+If you've cloned this repo without access to the private one, `make hm` and `make bootstrap` will fail at the `local-sync` step. Comment out the lines in `modules/dotfiles.nix` that reference `local-config/`, or run the individual targets that don't depend on it.
 
 #### How the agent skills reach each tool
 
