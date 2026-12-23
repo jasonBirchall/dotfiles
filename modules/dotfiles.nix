@@ -1,5 +1,11 @@
 { config, lib, pkgs, dotfilesDir, ... }:
 
+let
+  # The personal agent skills, in the local-config private repo. Every agent
+  # is pointed at this one folder, each by the route it reads user-level
+  # skills from, so none of them can be given a different set.
+  personalSkills = "${config.home.homeDirectory}/Documents/workarea/local-config/skills";
+in
 {
   home.file = {
     # Neovim (LazyVim) - Out-of-store symlink so it can write to lazy-lock.json
@@ -14,16 +20,27 @@
     # Run `make local-sync` to clone or update it before `make hm`.
     ".claude/settings.json".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/settings.json";
     ".claude/hooks".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/hooks";
-    ".claude/skills".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/skills";
+    ".claude/skills".source = config.lib.file.mkOutOfStoreSymlink personalSkills;
     ".claude/agents".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/agents";
     # Standing rules for every agent on the machine: commits, pull requests,
     # issues, and what I count as good work. One file, linked to the place
     # each agent reads its global rules from. In ~/.codex and ~/.gemini only
-    # this file is linked; the rest is the tool's own state (login, session
-    # records).
+    # this file and the skills further down are put there from here; the
+    # rest is the tool's own state (login, session records).
     ".claude/CLAUDE.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/AGENTS.md";
     ".codex/AGENTS.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/AGENTS.md";
     ".gemini/GEMINI.md".source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Documents/workarea/local-config/AGENTS.md";
+
+    # The same skills for Antigravity (`agy`). A discovery manifest rather
+    # than a link: it is the route agy documents for skills kept in a folder
+    # of their own, and agy 1.5.29 skipped skill folders that were links out
+    # of a workspace. agy scans the folder one level deep, so the skills
+    # Claude syncs down from claude.ai (skills/synced/, two levels further
+    # in) are not picked up. ~/.agents/skills, which agy also reads, is left
+    # to the tools that install their own skills there.
+    ".gemini/config/skills.json".text = builtins.toJSON {
+      entries = [{ path = personalSkills; }];
+    };
 
     # Custom scripts
     "bin/connection-checker.py".source = ../bin/connection-checker/connection-checker.py;
@@ -155,6 +172,18 @@
     # file under notifiers/ is picked up without a `make hm`.
     ".hammerspoon".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/hammerspoon";
   };
+
+  # The same skills for Codex, one link per skill inside ~/.codex/skills. Not
+  # a home.file entry: that folder is Codex's own (it keeps .system there),
+  # the names are only known once local-config is on disk, and one link to
+  # the whole folder would hand Codex the claude.ai skills as well, since it
+  # scans to any depth. See the header of the script. A skill added to
+  # local-config reaches Claude and agy at once, and Codex at the next
+  # `make hm`.
+  home.activation.linkCodexSkills =
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${../bin/agent-skills/link-agent-skills} "${personalSkills}" "${config.home.homeDirectory}/.codex/skills"
+    '';
 
   # Keeps every Rex tab named "<position>.<directory>" (rex/tab-names.lua).
   # Rex's init.lua is never sent events, so the script has to run on its own,
