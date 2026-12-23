@@ -85,6 +85,34 @@ That target runs as part of `make bootstrap`, ahead of Home Manager, because `ho
 
 If you've cloned this repo without access to the private one, `make hm` and `make bootstrap` will fail at the `local-sync` step. Comment out the lines in `home.nix` that reference `local-config/`, or run the individual targets that don't depend on it.
 
+#### How the agent skills reach each tool
+
+The biggest thing that crosses that seam is my agent skills: `local-config/skills/`, one folder per skill. Claude, Codex and Antigravity (`agy`) all get the same set, from one path in `modules/dotfiles.nix`. No two of them read skills the same way, though, so each gets its own route.
+
+| Tool | What Home Manager puts down | A new skill shows up |
+| --- | --- | --- |
+| Claude | `~/.claude/skills`, a link to the whole folder | Next time the tool starts |
+| `agy` | `~/.gemini/config/skills.json`, a manifest that names the folder | Next time the tool starts |
+| Codex | One link per skill in `~/.codex/skills`, made by `bin/agent-skills/link-agent-skills` | At the next `make hm` |
+
+Codex is the odd one out, and that's on purpose. There are two choices in that last row.
+
+**Codex gets my skills and nothing else.** Claude syncs skills down from claude.ai into `skills/synced/`, inside the same folder. Claude keeps those apart from mine. Codex doesn't: it walks a linked folder to any depth and lists every `SKILL.md` it finds. When I tried one link to the whole folder, Codex 0.177.4 listed 33 synced skills beside my 20, most of them twice. They describe tools only the Claude apps have, and they change whenever Claude syncs. I don't want an agent that has been told to consult every skill it can see reading those. So each skill is linked on its own: the folders directly inside `skills/` that hold a `SKILL.md`, and nothing deeper.
+
+(`agy` doesn't have this problem. It scans the folder one level deep and stops.)
+
+**A new skill reaches Codex at the next `make hm`, not before.** Home Manager can't make those links itself. A flake evaluation isn't allowed to list a folder outside the repo, so it never learns the skill names. A script makes the links during activation instead, and activation only happens when I run `make hm`. A skill I delete goes the same way: its link is removed at the next `make hm`.
+
+If the wait ever gets annoying, the alternative is one line. Delete `bin/agent-skills/` and the `home.activation.linkCodexSkills` block in `modules/dotfiles.nix`, then add this to `home.file`:
+
+```nix
+".codex/skills/personal".source = config.lib.file.mkOutOfStoreSymlink personalSkills;
+```
+
+Codex's view is then live, like Claude's, and the script is gone. What it costs is the synced skills turning up in Codex again, duplicates and all.
+
+Neither route touches `~/.agents/skills`. Both tools read that folder too, but other tools install their own skills there (`rex` and `no-mistakes`, last I looked), and I'd rather not fight them for it.
+
 ### 7. Secrets live on hardware
 
 SSH authentication and commit signing both go through a FIDO2 resident key on a YubiKey (`modules/ssh.nix`). Nothing on disk is enough to push as me or sign as me: it takes the key and a touch.
@@ -176,6 +204,7 @@ Dedicated keys (`XF86AudioRaiseVolume`, `XF86AudioPlay`, etc.) work where the ke
 | Neovim | `nvim/` |
 | System packages | `fedora/system-packages.txt`, `ubuntu/system-packages.txt`, `mac/Brewfile` |
 | User packages and config | `home.nix`, `modules/` |
+| Agent skills (Claude, Codex, `agy`) | `modules/dotfiles.nix` + `bin/agent-skills/`; the skills themselves are in the private repo |
 
 ### Gotchas
 
