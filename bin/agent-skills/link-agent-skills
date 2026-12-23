@@ -1,0 +1,73 @@
+#!/bin/sh
+# link-agent-skills — give an agent that scans its skill folder to any depth
+# the personal skills, and nothing else that sits beside them.
+#
+#   link-agent-skills <source> <target>
+#
+# Run by Home Manager on every `make hm` (modules/dotfiles.nix) to fill
+# ~/.codex/skills. Claude is given the whole source folder as one link, but
+# that folder also holds the skills Claude syncs down from claude.ai, two
+# levels further in. Claude keeps those apart; Codex walks into a linked
+# folder and lists every SKILL.md below it. So each personal skill is linked
+# on its own: the folders directly inside <source> that hold a SKILL.md.
+#
+# Home Manager cannot make these links itself: the source is a private repo
+# outside this one, which a flake evaluation is not allowed to list.
+#
+# Only links made here are ever changed. Anything else in <target> (Codex's
+# own .system, a skill some other installer put there, a link to elsewhere)
+# is left as it is and, where it takes a personal skill's name, reported.
+# A link made here whose skill has gone is removed.
+#
+# Exit codes: 2 usage, 1 a link could not be made or removed. A source that
+# is not there is not an error: the private repo may not be cloned yet, and
+# that must neither fail the activation this runs in nor take away links
+# that were working. It says so and changes nothing.
+set -u
+
+usage() {
+  echo "usage: link-agent-skills <source> <target> (both absolute paths)" >&2
+  exit 2
+}
+
+[ $# -eq 2 ] || usage
+src=${1%/}
+dst=${2%/}
+# A link made from a relative source would resolve against the target.
+case $src in /*) ;; *) usage ;; esac
+case $dst in /*) ;; *) usage ;; esac
+
+if [ ! -d "$src" ]; then
+  echo "link-agent-skills: no skills at $src; nothing changed" >&2
+  exit 0
+fi
+
+mkdir -p "$dst" || exit 1
+
+status=0
+
+for dir in "$src"/*/; do
+  [ -f "${dir}SKILL.md" ] || continue
+  name=${dir%/}
+  name=${name##*/}
+  link="$dst/$name"
+  if [ -L "$link" ]; then
+    [ "$(readlink "$link")" = "$src/$name" ] ||
+      echo "link-agent-skills: $link points somewhere else; left alone" >&2
+  elif [ -e "$link" ]; then
+    echo "link-agent-skills: $link was not put there by this script; left alone" >&2
+  else
+    ln -s "$src/$name" "$link" || status=1
+  fi
+done
+
+for link in "$dst"/*; do
+  [ -L "$link" ] || continue
+  case $(readlink "$link") in
+    "$src"/*)
+      [ -f "$link/SKILL.md" ] || rm -f "$link" || status=1
+      ;;
+  esac
+done
+
+exit "$status"
