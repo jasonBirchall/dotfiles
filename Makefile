@@ -48,6 +48,7 @@ help:
 	@echo "  make camera             Build the intel_cvs driver for Intel IPU7 cameras (Ubuntu only)"
 	@echo "  make displaylink        Install the DisplayLink driver for the Dell D6000 dock (Ubuntu only)"
 	@echo "  make xremap             Grant /dev/uinput access for xremap (udev rule + input group)"
+	@echo "  make shinobi            Stop the TEX Shinobi keyboard's fake USB disk resetting it (Linux only)"
 	@echo "  make tailscale          Install Tailscale + enable tailscaled (then 'sudo tailscale up')"
 	@echo "  make touchid-sudo       Let sudo accept Touch ID, tmux included (macOS only; opt-in)"
 	@echo "  make vpn                Set up the Mozilla Corporate VPN via NetworkManager (Ubuntu only)"
