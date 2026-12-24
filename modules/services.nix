@@ -8,6 +8,10 @@
 # what "this host has no such service" needs to mean. Left in on a host with
 # no Suricata, suricata-watcher restarts every 30s against a /var/log/suricata
 # that never appears.
+#
+# This file is the only definition of the Suricata user units. A second copy
+# linked into ~/.config/systemd/user by hand is a file Home Manager does not
+# own, and the next switch stops on it rather than overwrite it.
 let
   onFedora = distro == "fedora";
   onUbuntu = distro == "ubuntu";
@@ -82,6 +86,11 @@ in
         Description = "Suricata real-time alert watcher";
         After = [ "graphical-session.target" ];
         PartOf = [ "graphical-session.target" ];
+        # The system suricata.service only runs on AC power (see
+        # suricata/acpower.conf), so on battery there is no live feed to
+        # watch. A user unit cannot BindsTo a system unit, so it is gated on
+        # the same condition instead.
+        ConditionACPower = true;
       };
       Service = {
         Type = "simple";
@@ -98,6 +107,9 @@ in
     suricata-notify = {
       Unit = {
         Description = "Suricata hourly alert check";
+        # Nothing new is logged on battery (Suricata is AC-gated), so skip
+        # the hourly wake-up and jq scan when unplugged.
+        ConditionACPower = true;
       };
       Service = {
         Type = "oneshot";
