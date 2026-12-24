@@ -1,0 +1,111 @@
+# Runs `make lint` and `make test` on every pull request into main and every
+# push to it. The git hooks only guard a clone where `make lint-install` has
+# been run; this guards main whichever clone a change came from.
+#
+# The steps call the Makefile targets themselves, so a check cannot pass here
+# and fail on a laptop because the two ran different commands. What differs is
+# where the tools come from: a laptop has them from Home Manager and a runner
+# starts without them. Each is fetched the way the repository already fetches
+# it (Nix through `make nix`, packages from the nixpkgs that flake.lock pins,
+# flatpak from apt, sigma through uv), so nothing is trusted here that a
+# laptop does not trust already. The only action is GitHub's own checkout.
+#
+# Nothing is cached. A whole run is a few minutes, and a cache would mean
+# another action and state carried from one run into the next.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# The job reads the repository and nothing else: no secrets, and a token that
+# cannot write. It runs code a pull request brought with it (the hooks, the
+# suites, the Makefile), so it must stay that way.
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request makes the older run's answer
+# worthless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: make lint and make test
+    # One Linux runner. The suites are written to run the same on all three
+    # platforms, and Linux is the one where check-flatpaks does anything (it
+    # skips on a Mac) and where bash with ble.sh is the shell in daily use.
+    # x86_64, as every Linux host in flake.nix is: two of the flatpak ids
+    # have no aarch64 build, so the hook fails on an arm runner. 26.04 by
+    # name, not ubuntu-latest: it is the release the Ubuntu host runs, and a
+    # moving label would change the image under a pull request that changed
+    # nothing.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing below needs the token, so it is not left in .git/config
+          # for the steps that follow to read.
+          persist-credentials: false
+
+      # The repository's own installer target, the one `make bootstrap` runs
+      # on a new machine: no installer action to pin, and a `make nix` that
+      # has stopped working shows up here first. The installer cannot change
+      # the PATH of later steps, so that is done by hand.
+      #
+      # The recipe pipes curl into sh, and a download that fails leaves sh
+      # with nothing to run and the target passing. Asking for the version
+      # makes that fail here, not two steps on as a missing command, and
+      # records which Nix the run used.
+      - name: Install Nix
+        run: |
+          make nix
+          echo /nix/var/nix/profiles/default/bin >>"$GITHUB_PATH"
+          /nix/var/nix/profiles/default/bin/nix --version
+
+      # check-flatpaks.sh asks Flathub about every id in common/flatpaks.txt,
+      # and fails if the remote a line names is not configured. No app is
+      # installed. --user keeps the remote, and every lookup against it, out
+      # of the system installation, so only apt needs root.
+      - name: Install flatpak and add the Flathub remote
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      # The sigma-check hook runs whatever `sigma` is on PATH. The repository
+      # installs it with `uv tool install sigma-cli`, which leaves it in
+      # ~/.local/bin, and so does this, with the uv that flake.lock pins.
+      - name: Install sigma
+        run: |
+          nix shell --inputs-from . nixpkgs#uv --command uv tool install sigma-cli
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+
+      # pre-commit and nixpkgs-fmt are the lint tools the hooks cannot fetch
+      # for themselves; pre-commit installs the rest (ruff, shellcheck, shfmt)
+      # at the revisions in its config. --inputs-from takes nixpkgs from
+      # flake.lock, so these are the versions `make hm` installs.
+      - name: make lint
+        id: lint
+        run: |
+          nix shell --inputs-from . nixpkgs#pre-commit nixpkgs#nixpkgs-fmt --command make lint
+
+      # Runs when lint has failed too, so one push reports both; skipped only
+      # when lint never started, which means the setup above broke.
+      #
+      # modules/test-shell-prompt.sh evaluates a homeConfiguration, and there
+      # is none for the runner's user, so it is told which. It then sources
+      # ble.sh from the store path that configuration names. Evaluating names
+      # the path without fetching it, and the suite fails when it is missing,
+      # so it is fetched first.
+      - name: make test
+        if: ${{ !cancelled() && steps.lint.conclusion != 'skipped' }}
+        env:
+          HM_CONFIG: jsond-ubuntu
+        run: |
+          nix build --no-link ".#homeConfigurations.\"$HM_CONFIG\".pkgs.blesh"
+          nix shell --inputs-from . nixpkgs#neovim --command make test
