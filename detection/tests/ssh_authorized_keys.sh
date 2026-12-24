@@ -10,7 +10,6 @@
 # allowlist — so both ssh-tamper rules fire.
 # shellcheck source=detection/tests/_lib.sh
 # shellcheck disable=SC2034,SC2329  # metadata vars + trigger/cleanup are consumed/invoked by _lib.sh
-# shellcheck disable=SC1091  # the pre-commit hook runs without -x, so it cannot follow _lib.sh unless that file is in the same commit
 source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
 TEST_NAME="ssh-authorized-keys"

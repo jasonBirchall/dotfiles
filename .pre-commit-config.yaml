@@ -34,6 +34,11 @@ repos:
     rev: v0.11.0.1
     hooks:
       - id: shellcheck
+        # -x lets shellcheck read a file a script sources when that file is
+        # not among the ones being checked. Without it a script committed
+        # apart from the library it sources fails with SC1091, though
+        # `--all-files` passes.
+        args: [-x]
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: v3.13.1-1
     hooks:

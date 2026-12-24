@@ -13,7 +13,7 @@ stub="$tmp/stub"
 mkdir -p "$stub/bin"
 
 # ── Stub tmux: logs every call, one argument a line ───────────────
-cat > "$stub/bin/tmux" <<EOF
+cat >"$stub/bin/tmux" <<EOF
 #!/bin/sh
 { printf '%s\n' "\$@"; echo "--"; } >> "$stub/tmux.log"
 exit 0
@@ -27,24 +27,24 @@ export PATH HOME
 repo="$tmp/repo"
 mkdir -p "$repo/nvim/lua" "$repo/sub dir" "$HOME/notes"
 git -C "$repo" init -q
-seq 1 40 > "$repo/nvim/lua/x.lua"
-seq 1 40 > "$repo/Makefile"
-seq 1 40 > "$HOME/notes/todo.md"
+seq 1 40 >"$repo/nvim/lua/x.lua"
+seq 1 40 >"$repo/Makefile"
+seq 1 40 >"$HOME/notes/todo.md"
 
 setup() { rm -f "$stub/tmux.log"; }
 
 # edit <dir> <match>: sets RC.
 edit() {
-  "$ea" %1 "$1" "$2" > /dev/null 2>&1
+  "$ea" %1 "$1" "$2" >/dev/null 2>&1
   RC=$?
 }
 
 # The popup's command, as the one line the stub was given.
 popup() {
-  grep -q '^display-popup$' "$stub/tmux.log" 2> /dev/null || return 1
+  grep -q '^display-popup$' "$stub/tmux.log" 2>/dev/null || return 1
   tail -n 2 "$stub/tmux.log" | head -n 1
 }
-message() { grep -A3 '^display-message$' "$stub/tmux.log" 2> /dev/null | tail -n 1; }
+message() { grep -A3 '^display-message$' "$stub/tmux.log" 2>/dev/null | tail -n 1; }
 
 fails=0
 run_case() {
@@ -96,7 +96,7 @@ absolute_and_home_paths_work() {
 }
 
 a_pane_directory_with_a_space_in_it_is_fine() {
-  seq 1 5 > "$repo/sub dir/a.txt"
+  seq 1 5 >"$repo/sub dir/a.txt"
   edit "$repo/sub dir" "a.txt:2"
   [ "$(popup)" = "nvim '+call cursor(2, 1)' -- '$repo/sub dir/a.txt'" ]
 }
@@ -104,14 +104,14 @@ a_pane_directory_with_a_space_in_it_is_fine() {
 a_file_that_is_not_there_opens_nothing_and_says_so() {
   edit "$repo" "nvim/lua/gone.lua:22"
   [ "$RC" -eq 1 ] || return 1
-  ! popup > /dev/null || return 1
+  ! popup >/dev/null || return 1
   message | grep -q 'no such file: nvim/lua/gone.lua'
 }
 
 a_directory_is_not_opened() {
   edit "$repo" "nvim/lua"
   [ "$RC" -eq 1 ] || return 1
-  ! popup > /dev/null
+  ! popup >/dev/null
 }
 
 # The match is text from a pane, which anything may have printed, and it
@@ -122,15 +122,15 @@ a_match_with_anything_odd_in_it_is_refused() {
     edit "$repo" "$bad"
     [ "$RC" -eq 2 ] || return 1
   done
-  ! popup > /dev/null
+  ! popup >/dev/null
 }
 
 a_pane_directory_with_a_quote_in_it_is_refused() {
   mkdir -p "$tmp/it's"
-  seq 1 5 > "$tmp/it's/a.txt"
+  seq 1 5 >"$tmp/it's/a.txt"
   edit "$tmp/it's" "a.txt:2"
   [ "$RC" -eq 2 ] || return 1
-  ! popup > /dev/null
+  ! popup >/dev/null
 }
 
 for c in \
