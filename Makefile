@@ -407,10 +407,10 @@ test:
 	sh common/run-test-suites.sh
 
 # --- Linting (pre-commit) ---
-# Tooling (pre-commit, shellcheck, shfmt, nixpkgs-fmt, ruff, commitizen) is
-# installed via home.nix; hook definitions live in .pre-commit-config.yaml.
-# `lint-install` wires the hooks into .git/hooks so they fire on commit; it is
-# part of `bootstrap` but must be re-run in any fresh clone.
+# Tooling (pre-commit, shellcheck, shfmt, nixpkgs-fmt, ruff) is installed via
+# home.nix; hook definitions live in .pre-commit-config.yaml. `lint-install`
+# wires the hooks into .git/hooks so they fire on commit; it is part of
+# `bootstrap` but must be re-run in any fresh clone.
 .PHONY: lint
 lint:
 	@echo "Running pre-commit across all files…"

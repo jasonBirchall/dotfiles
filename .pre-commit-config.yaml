@@ -1,6 +1,6 @@
 # Pre-commit hooks for this dotfiles repo.
 # Tools are installed via home.nix (pre-commit, shellcheck, shfmt, nixpkgs-fmt,
-# ruff, commitizen). After `make hm`, activate the hooks with:
+# ruff). After `make hm`, activate the hooks with:
 #   pre-commit install --install-hooks
 # Pinned revs are bumped with: pre-commit autoupdate
 default_install_hook_types: [pre-commit, commit-msg]
@@ -78,3 +78,16 @@ repos:
         entry: common/check-flatpaks.sh
         language: script
         files: ^common/flatpaks\.txt$
+
+  # --- Commit message ---
+  # The only hook that checks what a commit message says. It runs at the
+  # commit-msg stage alone, which default_install_hook_types installs above.
+  # It is a script in this repository so that it needs nothing installed; its
+  # header says why it is not commitizen.
+  - repo: local
+    hooks:
+      - id: check-commit-msg
+        name: check the commit subject is a conventional commit
+        entry: common/check-commit-msg.sh
+        language: script
+        stages: [commit-msg]
