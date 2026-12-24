@@ -16,7 +16,7 @@ mkdir -p "$stub/bin"
 # Answers from files in $stub: `panes` (the pane ids in the window, one a
 # line) and `bracket` (what a pane says when asked whether it is taking
 # bracketed paste). Logs every call, and keeps what load-buffer was fed.
-cat > "$stub/bin/tmux" <<EOF
+cat >"$stub/bin/tmux" <<EOF
 #!/bin/sh
 printf '%s\n' "\$*" >> "$stub/tmux.log"
 case \$1 in
@@ -35,19 +35,19 @@ export PATH
 
 setup() {
   rm -f "$stub/tmux.log" "$stub/loaded"
-  printf '%%1\n%%2\n' > "$stub/panes"
-  echo 1 > "$stub/bracket"
+  printf '%%1\n%%2\n' >"$stub/panes"
+  echo 1 >"$stub/bracket"
 }
 
 # send <text> <args...>: sets RC.
 send() {
   text=$1
   shift
-  printf '%s' "$text" | "$ta" "$@" > /dev/null 2>&1
+  printf '%s' "$text" | "$ta" "$@" >/dev/null 2>&1
   RC=$?
 }
 
-logged() { grep -q -- "$1" "$stub/tmux.log" 2> /dev/null; }
+logged() { grep -q -- "$1" "$stub/tmux.log" 2>/dev/null; }
 
 fails=0
 run_case() {
@@ -74,7 +74,7 @@ the_text_arrives_whole_with_one_newline_on_the_end() {
 line two" %1
   [ "$(cat "$stub/loaded")" = "line one
 line two" ] || return 1
-  [ "$(wc -l < "$stub/loaded" | tr -d ' ')" = 2 ]
+  [ "$(wc -l <"$stub/loaded" | tr -d ' ')" = 2 ]
 }
 
 never_presses_enter() {
@@ -90,7 +90,7 @@ moves_to_the_agent_pane_afterwards() {
 # Without bracketed paste tmux turns every newline into Enter, and whatever
 # is in the pane would run the text line by line.
 a_pane_not_taking_bracketed_paste_is_never_pasted_into() {
-  echo 0 > "$stub/bracket"
+  echo 0 >"$stub/bracket"
   send "rm -rf x" %1
   [ "$RC" -eq 1 ] || return 1
   ! logged '^paste-buffer' || return 1
@@ -99,7 +99,7 @@ a_pane_not_taking_bracketed_paste_is_never_pasted_into() {
 }
 
 with_no_other_pane_nothing_is_sent() {
-  echo '%1' > "$stub/panes"
+  echo '%1' >"$stub/panes"
   send "FAILED test_x" %1
   [ "$RC" -eq 1 ] || return 1
   ! logged '^paste-buffer' || return 1
@@ -108,7 +108,7 @@ with_no_other_pane_nothing_is_sent() {
 }
 
 with_several_other_panes_it_asks_which() {
-  printf '%%1\n%%2\n%%3\n' > "$stub/panes"
+  printf '%%1\n%%2\n%%3\n' >"$stub/panes"
   send "FAILED test_x" %1
   [ "$RC" -eq 0 ] || return 1
   ! logged '^paste-buffer' || return 1
@@ -116,7 +116,7 @@ with_several_other_panes_it_asks_which() {
 }
 
 the_chosen_pane_gets_the_waiting_text() {
-  "$ta" --paste to-agent-42 %3 > /dev/null 2>&1 || return 1
+  "$ta" --paste to-agent-42 %3 >/dev/null 2>&1 || return 1
   logged '^paste-buffer -d -p -b to-agent-42 -t %3$' || return 1
   ! logged '^load-buffer'
 }
@@ -134,9 +134,9 @@ only_takes_pane_ids_and_its_own_buffer_names() {
     send "x" "$bad"
     [ "$RC" -eq 2 ] || return 1
   done
-  "$ta" --paste "other-buffer" %3 > /dev/null 2>&1
+  "$ta" --paste "other-buffer" %3 >/dev/null 2>&1
   [ $? -eq 2 ] || return 1
-  "$ta" --paste to-agent-42 "%3;id" > /dev/null 2>&1
+  "$ta" --paste to-agent-42 "%3;id" >/dev/null 2>&1
   [ $? -eq 2 ] || return 1
   [ ! -e "$stub/tmux.log" ]
 }

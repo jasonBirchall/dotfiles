@@ -71,6 +71,9 @@ help:
 	@echo "  make lint-update        Bump pinned hook revs in .pre-commit-config.yaml"
 	@echo "  make drift-system       Show user-installed packages not in $(PKGS_FILE)"
 	@echo "  make drift-flatpak      Show installed flatpaks not in $(FLATPAK_FILE)"
+	@echo ""
+	@echo "Tests:"
+	@echo "  make test               Run every unit test suite (no sudo or auditd needed; see sigma-test for the live ones)"
 
 # Entry point for system packages: dispatches to the detected distro. The
 # per-distro targets stay callable by name so a specific one can be forced.
@@ -392,6 +395,16 @@ endif
 	uv tool upgrade --all
 	@echo
 	@echo "Update complete. If the kernel was updated, reboot to apply."
+
+# --- Tests ---
+# The unit test suites: the ones that stub what they touch, so they run on any
+# of the three platforms without sudo or auditd. The script finds them by name
+# so that a new suite is run without being added here. `sigma-test` is the
+# other kind: it fires live triggers and needs Linux and auditd.
+.PHONY: test
+test:
+	@echo "Running the unit test suites…"
+	sh common/run-test-suites.sh
 
 # --- Linting (pre-commit) ---
 # Tooling (pre-commit, shellcheck, shfmt, nixpkgs-fmt, ruff, commitizen) is

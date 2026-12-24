@@ -70,7 +70,7 @@ case $line$column in
 esac
 [ -n "$line" ] && [ -n "$column" ] || refuse "$match"
 
-top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null) || top=
+top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || top=
 
 # find_file <path>: prints the first place it exists as a file.
 find_file() {

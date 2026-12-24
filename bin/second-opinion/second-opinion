@@ -43,14 +43,14 @@ usage() {
 # data. Each must name a commit; --end-of-options stops one that begins with
 # a dash from being read as an option to git.
 is_commit() {
-  git rev-parse --verify --quiet --end-of-options "$1^{commit}" > /dev/null 2>&1
+  git rev-parse --verify --quiet --end-of-options "$1^{commit}" >/dev/null 2>&1
 }
 
 [ $# -ge 1 ] || usage
 mode=$1
 shift
 
-top=$(git rev-parse --show-toplevel 2> /dev/null) || die 2 "not inside a git repository"
+top=$(git rev-parse --show-toplevel 2>/dev/null) || die 2 "not inside a git repository"
 [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ] || die 2 "not inside tmux"
 cd "$top" || die 2 "cannot enter $top"
 
@@ -94,7 +94,7 @@ esac
 tmpbase=${TMPDIR:-/tmp}
 dir=$(mktemp -d "${tmpbase%/}/second-opinion.XXXXXX") || die 1 "could not make a temp directory"
 brief="$dir/brief.md"
-cat > "$brief" <<EOF
+cat >"$brief" <<EOF
 # Review request
 
 Repository: $top
@@ -117,17 +117,17 @@ EOF
 # Beside the pane under lazygit's popup when there is one and it still
 # exists; otherwise beside the pane this was run from.
 target=$TMUX_PANE
-origin=$(tmux show-options -qv @review_origin 2> /dev/null)
-if [ -n "$origin" ] && tmux display-message -p -t "$origin" '#{pane_id}' > /dev/null 2>&1; then
+origin=$(tmux show-options -qv @review_origin 2>/dev/null)
+if [ -n "$origin" ] && tmux display-message -p -t "$origin" '#{pane_id}' >/dev/null 2>&1; then
   target=$origin
 fi
 
-TMUX_PANE=$target "$review_split" "$brief" > /dev/null ||
+TMUX_PANE=$target "$review_split" "$brief" >/dev/null ||
   die 1 "could not start the review"
 
 # In lazygit's popup: hide it, exactly as prefix + g would, sweep timer and
 # all, so the split it has just been given is on show.
-case $(tmux display-message -p '#{session_name}' 2> /dev/null) in
+case $(tmux display-message -p '#{session_name}' 2>/dev/null) in
   lazygit-*)
     tmux run-shell -b -d 1800 "$HOME/bin/lazygit-sweep 1790"
     tmux detach-client
