@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # ATT&CK T1098.004 — SSH authorized_keys persistence.
 # ART atomic 342cc723-127c-4d3a-8292-9c0c6b4ecadc ("Modify SSH Authorized
-# Keys") only rewrites authorized_keys if it already exists; this test
-# creates it first (backing up any real one) then appends a canary key via
-# a shell redirect. Writing through bash means comm=bash — not in the ssh
-# rule's allowlist — so both ssh-tamper rules fire.
+# Keys") appends a key to the real ~/.ssh/authorized_keys. This test never
+# touches that file: backing it up and restoring it meant a failed backup
+# could be copied back over the original. It appends the canary key to a
+# file of its own beside it instead. sshd does not read that file, but its
+# name still contains "authorized_keys", which is all the first rule matches
+# on. Writing through bash means comm=bash — not in the ssh rule's
+# allowlist — so both ssh-tamper rules fire.
 # shellcheck source=detection/tests/_lib.sh
 # shellcheck disable=SC2034,SC2329  # metadata vars + trigger/cleanup are consumed/invoked by _lib.sh
+# shellcheck disable=SC1091  # the pre-commit hook runs without -x, so it cannot follow _lib.sh unless that file is in the same commit
 source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
 TEST_NAME="ssh-authorized-keys"
@@ -19,29 +23,19 @@ EXPECT_RULES=(
   "SSH Directory Modified By Unexpected Process"
 )
 
-_AK="${HOME}/.ssh/authorized_keys"
-_AK_BAK=""
-_AK_CREATED=0
+_CANARY=""
 
 trigger() {
   mkdir -p "${HOME}/.ssh"
-  if [ -f "${_AK}" ]; then
-    _AK_BAK="$(mktemp)"
-    cp -p "${_AK}" "${_AK_BAK}"
-  else
-    _AK_CREATED=1
-    : >"${_AK}"
-    chmod 600 "${_AK}"
-  fi
-  echo 'ssh-ed25519 AAAAC3TESTdetectioncanary art@T1098.004' >>"${_AK}"
+  # Stays empty unless mktemp succeeded, so cleanup can only ever remove a
+  # file this run created.
+  _CANARY="$(mktemp "${HOME}/.ssh/authorized_keys.detection-canary.XXXXXX")"
+  echo 'ssh-ed25519 AAAAC3TESTdetectioncanary art@T1098.004' >>"${_CANARY}"
 }
 
 cleanup() {
-  if [ "${_AK_CREATED}" -eq 1 ]; then
-    rm -f "${_AK}"
-  elif [ -n "${_AK_BAK}" ] && [ -f "${_AK_BAK}" ]; then
-    cp -p "${_AK_BAK}" "${_AK}"
-    rm -f "${_AK_BAK}"
+  if [ -n "${_CANARY}" ]; then
+    rm -f "${_CANARY}"
   fi
 }
 
