@@ -148,10 +148,15 @@ in
           PS1+="\[\e[37m\]\W\[\e[0m\]"
 
           # Git branch (only when in a repo)
-          local branch
-          branch=$(__git_branch)
-          if [ -n "''${branch}" ]; then
-            PS1+=" \[\e[33m\]''${branch}\[\e[0m\]"
+          #
+          # PS1 holds a reference to the variable, never the name itself.
+          # Bash expands PS1 each time it draws it, so a name written into it
+          # would run: Git allows a branch to be called $(...). The value of
+          # an expanded variable is not expanded again. The variable is global
+          # because the prompt is drawn after this function has returned.
+          __prompt_branch=$(__git_branch)
+          if [ -n "''${__prompt_branch}" ]; then
+            PS1+=" \[\e[33m\]\''${__prompt_branch}\[\e[0m\]"
           fi
 
           PS1+=" \$ "
