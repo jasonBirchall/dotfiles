@@ -81,9 +81,9 @@ I don't want to think about which laptop I'm on. Sway is the reference, and the 
 
 A few files are personal enough that I don't publish them. They live in a private sibling repo at `~/Documents/workarea/local-config/`, and `make local-sync` clones it or brings it up to date.
 
-That target runs as part of `make bootstrap`, ahead of Home Manager, because `home.nix` references files inside `local-config/` and the clone has to land first.
+That target runs as part of `make bootstrap`, ahead of Home Manager, so that the files `modules/dotfiles.nix` links to inside `local-config/` are there by the time the links are made.
 
-If you've cloned this repo without access to the private one, `make hm` and `make bootstrap` will fail at the `local-sync` step. Comment out the lines in `modules/dotfiles.nix` that reference `local-config/`, or run the individual targets that don't depend on it.
+If you've cloned this repo without access to the private one, `make bootstrap` stops at the `local-sync` step: the clone fails, and nothing after it runs. `make hm` doesn't run that step, and the configuration builds without the private repo, because Nix never reads the paths those links name. The links would point at nothing, though. (I've built the configuration that way but never switched to it, so I can't tell you the switch goes through.) To leave them out, delete the `.claude/…`, `.codex/…` and `.gemini/…` entries from `home.file` in `modules/dotfiles.nix`, and the `home.activation.linkCodexSkills` block further down. Delete them, don't comment them out: the body of that block is a Nix string, and a `#` inside a string comments nothing out. Then run the targets one at a time (`make system`, `make nix`, `make hm`) in place of `make bootstrap`.
 
 #### How the agent skills reach each tool
 
