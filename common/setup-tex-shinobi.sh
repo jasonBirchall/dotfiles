@@ -38,7 +38,12 @@ set -euo pipefail
 
 VID=04d9
 PID=0407
-CONF=/etc/modprobe.d/tex-shinobi-keyboard.conf
+# Empty in real use. The tests point it at a fake /etc and /sys in a temporary
+# directory, because nothing here can be run for real without the keyboard.
+ROOT="${SHINOBI_ROOT:-}"
+CONF="$ROOT/etc/modprobe.d/tex-shinobi-keyboard.conf"
+USB_STORAGE="$ROOT/sys/bus/usb/drivers/usb-storage"
+QUIRKS="$ROOT/sys/module/usb_storage/parameters/quirks"
 
 echo "Writing $CONF"
 sudo tee "$CONF" >/dev/null <<CONF_EOF
@@ -48,16 +53,24 @@ sudo tee "$CONF" >/dev/null <<CONF_EOF
 options usb-storage quirks=$VID:$PID:i
 CONF_EOF
 
-if [[ -e /sys/module/usb_storage/parameters/quirks ]]; then
+if [[ -e "$QUIRKS" ]]; then
   echo "Applying to the loaded usb-storage module"
-  echo "$VID:$PID:i" | sudo tee /sys/module/usb_storage/parameters/quirks >/dev/null
+  echo "$VID:$PID:i" | sudo tee "$QUIRKS" >/dev/null
 fi
 
-for iface in /sys/bus/usb/drivers/usb-storage/*:*; do
+unbind_failed=0
+for iface in "$USB_STORAGE"/*:*; do
   [[ -e "$iface" ]] || continue
-  dev="/sys/bus/usb/devices/$(basename "${iface%:*}")"
+  dev="$ROOT/sys/bus/usb/devices/$(basename "${iface%:*}")"
   if [[ "$(cat "$dev/idVendor")" == "$VID" && "$(cat "$dev/idProduct")" == "$PID" ]]; then
-    echo "Unbinding usb-storage from $(basename "$iface") (the keyboard plugged in now)"
+    name=$(basename "$iface")
+    echo "Unbinding usb-storage from $name (the keyboard plugged in now)"
+    # Not fatal here: the modprobe.d file and the initramfs below are what
+    # make the fix last, and they are worth having even if this write fails.
+    if ! echo "$name" | sudo tee "$USB_STORAGE/unbind" >/dev/null; then
+      echo "Could not unbind usb-storage from $name" >&2
+      unbind_failed=1
+    fi
   fi
 done
 
@@ -67,6 +80,12 @@ if command -v update-initramfs >/dev/null; then
 elif command -v dracut >/dev/null; then
   echo "Refreshing initramfs (Fedora)"
   sudo dracut -f
+fi
+
+if [[ "$unbind_failed" -eq 1 ]]; then
+  echo "The quirk is installed, but the keyboard plugged in now still has its" >&2
+  echo "fake disk bound. Unplug it and plug it back in to pick the quirk up." >&2
+  exit 1
 fi
 
 echo "Done. The keyboard keeps working; only its fake disk is gone."
