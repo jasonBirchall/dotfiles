@@ -86,8 +86,18 @@ relevant) location.
 A test performs its action, runs `sigma-scan.sh`, checks the expected rule
 matched an event produced *after* the trigger fired, then cleans up after
 itself. Cleanup runs on an `EXIT` trap, so a trigger that dies half-way still
-restores state — backed-up files come back, symlinks get recreated, permissions
+restores state — canary files are removed, symlinks get recreated, permissions
 reset.
+
+The `authorized_keys` test writes its key to a canary file beside the real one
+and never opens the real one, since restoring from a backup is itself a way to
+lose the file. `tests/_test-ssh-authorized-keys.sh` proves that with `HOME`
+pointed at a temporary directory and each step made to fail in turn; it needs no
+auditd, so it runs anywhere:
+
+```sh
+sh detection/tests/_test-ssh-authorized-keys.sh
+```
 
 Two tests need root — writing to `/etc/audit` and deleting a live watch — so
 they're skipped unless you pass `SUDO=1`. The sudo tests restore the full
